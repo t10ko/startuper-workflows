@@ -4,15 +4,19 @@
 # Per-run agent-worktree cap N (the acquire script and the hook backstop
 # both read N through agentic_workflows.worktree_capacity). Prose copies of
 # the cap rule reference this file; they must not restate the number.
+# Claude Code's own copy (CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS in the
+# consumer's .claude/settings.json) is written from this value by
+# .agents/scripts/sync_claude_subagent_limit.py; edit N here only, never
+# that copy.
 # Consumers: put local overrides in .agents.local.toml at the repo root
 # instead of editing this file — a consumer's .agents tree may be a symlink
 # into a shared checkout, and overrides written inside it would leak to
 # every other consumer of that checkout.
 [worktrees]
-max_concurrent = 5
+max_concurrent = 3
 
 # The command a run's verification step executes (code-review-fix-loop,
-# parallel-subagent-driven-development landing). Must exist in the consumer
+# implement landing). Must exist in the consumer
 # project and be safe to run concurrently in separate worktrees.
 [project]
 verify_cmd = "make verify"

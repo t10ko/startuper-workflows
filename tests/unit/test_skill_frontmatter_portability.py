@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / ".agents" / "skills"
 PROGRESS_REPORT = SKILLS / "progress-report" / "SKILL.md"
-SDD_DIR = SKILLS / "parallel-subagent-driven-development"
+IMPLEMENT_DIR = SKILLS / "implement"
 
 #: ZCode's frontmatter loader drops a skill whose description exceeds this;
 #: Claude Code has no such limit, so nothing in this repo may exceed it.
@@ -90,7 +90,7 @@ def test_progress_report_is_the_single_owner_of_the_bar_spec() -> None:
     spec = PROGRESS_REPORT.read_text(encoding="utf-8")
     assert "Exact Character Calculation" in spec
 
-    for document in sorted(SDD_DIR.rglob("*.md")):
+    for document in sorted(IMPLEMENT_DIR.rglob("*.md")):
         assert "Exact Character Calculation" not in document.read_text(
             encoding="utf-8"
         ), (
@@ -98,12 +98,12 @@ def test_progress_report_is_the_single_owner_of_the_bar_spec() -> None:
             "progress-report/SKILL.md owns"
         )
 
-    assert not (SDD_DIR / "references" / "status-reporting.md").exists(), (
+    assert not (IMPLEMENT_DIR / "references" / "status-reporting.md").exists(), (
         "status-reporting.md was the pre-skill copy of the bar spec; "
         "it must not come back"
     )
 
 
-def test_sdd_skill_routes_step_four_through_the_progress_report_skill() -> None:
-    body = " ".join((SDD_DIR / "SKILL.md").read_text(encoding="utf-8").split())
+def test_implement_skill_routes_progress_through_the_progress_report_skill() -> None:
+    body = " ".join((IMPLEMENT_DIR / "SKILL.md").read_text(encoding="utf-8").split())
     assert "progress-report" in body

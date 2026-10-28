@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_RULES_DIR = ROOT / ".claude/rules"
 AGENTS_RULES_DIR = ROOT / ".agents/rules"
 
-# Deliberately above the measured total (78,007 bytes across 15 files, at the
-# standalone cut) but tight enough that adding an always-loaded rule fails
-# loudly here instead of silently growing every session's cached prefix.
-# Deferral is the lever: a new rule that only matters for certain files
-# should declare `paths:` and land in EXPECTED_DEFERRED_RULE_GLOBS.
+# Deliberately above the measured always-on total but tight enough that
+# adding an always-loaded rule fails loudly here instead of silently growing
+# every session's cached prefix. Deferral is the lever: a new rule that only
+# matters for certain files should declare `paths:` and land in
+# EXPECTED_DEFERRED_RULE_GLOBS.
 MAX_ALWAYS_LOADED_BYTES = 90_000
 
 # The single owner of the deferral set (`.agents/rules/README.md` points
@@ -30,17 +30,65 @@ MAX_ALWAYS_LOADED_BYTES = 90_000
 # globs, in declaration order. Claude Code defers the file until it reads a
 # path matching any glob.
 EXPECTED_DEFERRED_RULE_GLOBS: dict[str, list[str]] = {
+    "agent-worktrees.md": [
+        "**/.agents/skills/implement/**",
+        "**/.agents/skills/code-review-fix-loop/**",
+        "**/.agents/scripts/worktree_acquire.py",
+        "**/agentic_workflows/worktree_capacity.py",
+        "**/agentic_workflows/git_write_guard.py",
+        "**/agentic_workflows/git_state_scope.py",
+        "**/.agents/hooks/block_git_mutations.py",
+        "**/.agents/config.toml",
+    ],
+    "architectural-reliability.md": ["agentic_workflows/**"],
     "clean-typing.md": ["**/*.py"],
     "deliver-closed-domains-to-producers.md": ["agentic_workflows/**"],
-    "github-pr-api.md": [
+    "findings-go-in-decision-notes.md": ["**/docs/decision-notes/**"],
+    "github-pr-cli.md": [
         "agentic_workflows/github_client.py",
         "agentic_workflows/secret_scan.py",
-        ".agents/skills/parallel-subagent-driven-development/**",
+        "tests/unit/test_github_client.py",
+        ".agents/skills/implement/**",
     ],
+    "llm-tool-output-validation.md": ["agentic_workflows/**"],
+    "memory-consent.md": [
+        "**/MEMORIES.md",
+        "**/.agents/rules/**",
+        "**/.agents/open-gaps.md",
+    ],
+    "migrate-projects-never-shim.md": ["**/*.py"],
+    "model-assignment.md": ["**/.agents/specialists/**"],
+    "no-hardcoded-pattern-names-in-prompts.md": [
+        "**/.agents/workflows/**",
+        "**/.agents/specialists/**",
+    ],
+    "no-overfitted-fixes.md": ["agentic_workflows/**"],
     "no-real-api-calls-in-tests.md": ["tests/**/*.py"],
     "no-unjustified-fallbacks.md": ["**/*.py"],
+    "no-unjustified-killswitches.md": ["**/.agents/config.toml"],
+    "prompt-authoring.md": [
+        "**/.agents/skills/**",
+        "**/.agents/specialists/**",
+        "**/.agents/rules/**",
+        "**/.agents/workflows/**",
+        "**/AGENTS.md",
+    ],
     "provider-schema-transport-fidelity.md": ["agentic_workflows/**"],
     "python-antipatterns.md": ["**/*.py"],
+    "review-loops-remember-and-end.md": [
+        "**/.agents/skills/implement/**",
+        "**/.agents/skills/code-review-fix-loop/**",
+    ],
+    "root-cause-before-guardrails.md": ["agentic_workflows/**"],
+    "single-source-of-truth.md": ["agentic_workflows/**"],
+    "sizing-agent-work.md": [
+        "**/.agents/skills/implement/**",
+        "**/.agents/skills/spec/**",
+        "**/.agents/skills/code-review-fix-loop/**",
+        "**/.claude/agents/**",
+    ],
+    "test-speed-and-warnings.md": ["tests/**"],
+    "test-suite-hygiene.md": ["tests/**"],
 }
 
 _PATHS_BLOCK = re.compile(r"^paths:\n((?:\s+- .*\n)+)", re.M)

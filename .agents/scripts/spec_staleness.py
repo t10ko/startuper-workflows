@@ -2,15 +2,15 @@
 describe moved on since the spec's own anchor?
 
 Promoted from `verify/spec_staleness.py` (gitignored, ephemeral) into a real,
-committed gate: `.agents/workflows/detailed-plan.md` §3 "Scope Wave 1 on
-measured staleness" invokes this directly, before dispatching any evidence
-scout, so a spec whose citations are already confirmed unchanged does not pay
+committed gate: `.agents/references/grounding-freshness.md`'s protocol
+invokes this directly, before trusting any grounding artifact's body, so a
+spec whose citations are already confirmed unchanged does not pay
 for a fresh sweep it does not need. See
 `docs/decision-notes/2026-08-04-agent-workflow-cost-control-plan.md` §10 P2 —
 this is the "yield signal" lever sizing there names as replacing role
 enumeration: across this repo's 35 engineering-ready specs, the number of
-changed cited files ranged from 0 to 10, and Wave 1 previously cost the same
-for both ends of that range.
+changed cited files ranged from 0 to 10, and re-reading the cited files
+previously cost the same for both ends of that range.
 
 The anchor is whichever key the input file carries: a `Derived-from-commit:`
 sha pins the comparison to one commit (`<sha>..HEAD`), and a `**Updated:**`
@@ -18,12 +18,12 @@ date falls back to a date window (`--since=<date>`). A file carrying neither
 cannot be checked at all.
 
 Exit codes, read by the caller before its own text (`main`'s docstring states
-the same contract `detailed-plan.md` was told to read):
+the same contract `.agents/references/grounding-freshness.md` documents):
 
-- 0: every cited file exists and none changed since the anchor. Wave 1 may be
-  skipped.
+- 0: every cited file exists and none changed since the anchor. Re-reading
+  the cited files may be skipped.
 - 1: at least one cited file is missing, changed, or otherwise not verifiable
-  (no anchor at all, or zero citations to check) -- run Wave 1.
+  (no anchor at all, or zero citations to check) -- re-read the cited files.
 - 2: the anchor names a commit this repository does not have. An error, not a
   verdict: nothing was measured, so neither 0 nor 1 would be true. Only a
   commit-anchored input can reach this, so a date-anchored spec still reads
@@ -245,8 +245,8 @@ class StalenessResult:
 
         False for an input with no anchor or no citations at all -- neither is
         verifiable, and treating "cannot check" as "assume clean" would
-        silently skip Wave 1 on exactly the specs least entitled to that
-        discount.
+        silently skip re-reading the cited files on exactly the specs least
+        entitled to that discount.
         """
         return bool(self.anchor and self.file_statuses) and all(
             verdict is CitedFileStatus.UNCHANGED
@@ -281,18 +281,19 @@ def check_spec_staleness(repo: Path, spec_path: Path) -> StalenessResult:
 def main() -> int:
     """Check one input's staleness against the current repository state.
 
-    Returns 0 when Wave 1 may be skipped (every citation verified unchanged),
-    1 when it cannot be (a citation moved, or the input is unverifiable), and
-    2 when the anchor names a commit this repository does not have -- an
-    error rather than a verdict, reachable only from a commit-anchored input.
+    Returns 0 when re-reading the cited files may be skipped (every citation
+    verified unchanged), 1 when it cannot be (a citation moved, or the input
+    is unverifiable), and 2 when the anchor names a commit this repository
+    does not have -- an error rather than a verdict, reachable only from a
+    commit-anchored input.
     Read the printed reason, not just the exit code: it says which citations
     moved, which are missing, or why the input was unverifiable.
     """
     parser = argparse.ArgumentParser(
         description=(
             "Check whether an input's cited files have changed since its own "
-            "Derived-from-commit: sha or Updated: date, to scope "
-            "detailed-plan's Wave 1 dispatch."
+            "Derived-from-commit: sha or Updated: date, to scope whether a "
+            "grounding artifact's body can still be trusted as written."
         )
     )
     parser.add_argument("spec_path", type=Path, help="Path to the spec Markdown file.")

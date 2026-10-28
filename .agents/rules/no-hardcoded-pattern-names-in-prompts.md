@@ -1,11 +1,12 @@
 ---
 trigger: glob
-globs: "**/*.py,**/*.md"
+globs: "**/.agents/workflows/**,**/.agents/specialists/**"
+paths:
+  - "**/.agents/workflows/**"
+  - "**/.agents/specialists/**"
 ---
 
 # No Hardcoded Pattern Names in Prompts
-
-Recorded 2026-07-14 from a live session.
 
 ## The rule
 
@@ -39,3 +40,8 @@ example (e.g. "a title is one obvious case") to illustration only — never
 the rule itself. This applies to every layer of a design that touches
 structural boundaries (e.g. structural-boundary detection), not just
 whichever single draft triggered the feedback.
+
+## Background
+
+The session that produced this rule and why it was needed:
+`.agents/references/rule-background/no-hardcoded-pattern-names-in-prompts.md`.

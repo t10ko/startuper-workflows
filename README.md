@@ -1,7 +1,7 @@
 # startuper-workflows
 
 Standalone, multi-host agentic development workflows: a complete
-**plan → parallel subagent-driven execution → review → pull request** system
+**spec → parallel build → one review round → pull request** system
 for coding agents, installable into any repository.
 
 Works with **Claude Code** and **ZCode**. Pull requests land via the GitHub
@@ -19,9 +19,10 @@ review-fix loops, guarded pushes).
 Coding agents are reliable at the scale of one task and unreliable at the
 scale of a feature. This system is the missing orchestration layer:
 
-- **Plans before code** — every executable change starts as a
-  repository-grounded plan with an explicit task decomposition, grouping
-  analysis (what can run in parallel), and a test admission gate.
+- **Specs before code** — every executable change starts as a lean,
+  repository-grounded specification with scenario-driven acceptance criteria
+  and a size budget that keeps a small change a small spec; the build cuts
+  its own task list from the spec, under a test admission gate.
 - **Worktrees, not vibes** — every unit of work runs in its own git
   worktree off the main checkout, leased through a capacity-capped allocator
   with durability invariants (uncommitted work is never dropped).
@@ -40,12 +41,12 @@ scale of a feature. This system is the missing orchestration layer:
 
 | Layer | Location | Contents |
 |---|---|---|
-| Slash commands | `.agents/workflows/` | `architect`, `detailed-plan`, `deliberation`, `root-cause-analysis`, `extract-issues`, `commit-message`, `chat`, `explain`, `just-answer` |
-| Skills | `.agents/skills/` | `parallel-subagent-driven-development` (the execution engine), `detailed-plan`, `task-spec`, `code-review-fix-loop`, `technical-spike`, `critical-thinking`, `progress-report`, `retro`, `strategic-compact`, `memory`, `context-audit`, `continuous-learning-v2`, `claudish-usage` |
-| Specialist agents | `.agents/specialists/` | Read-only reviewers and scouts: `code-reviewer`, `security-reviewer`, `silent-failure-hunter`, `py-antipattern-specialist`, `sdd-implementer`, `sdd-reviewer`, … |
-| Ambient rules | `.agents/rules/` | Guardrails auto-loaded each session (worktree lifecycle, memory consent, model-tier assignment, response contract, …) |
-| Guard hooks | `.agents/hooks/` | Python guards: dangerous-git blocking, ripgrep enforcement, context-budget caps, protected-path writes, memory-consent, review-loop iteration cap |
-| Orchestration scripts | `.agents/scripts/` | `worktree_acquire.py` (per-run capped worktree allocator), `parallel_plan_grouping.py`, `sdd_workspace.py`, `task_brief.py`, `review_package.py`, secret/antipattern/duplication scanners |
+| Slash commands | `.agents/workflows/` | `architect`, `deliberation`, `root-cause-analysis`, `extract-issues`, `commit-message`, `chat`, `explain`, `just-answer` |
+| Skills | `.agents/skills/` | `spec` (lean, grounded specifications), `implement` (the execution engine: spec → worktrees → builders → one review loop → PR), `code-review-fix-loop`, `technical-spike`, `critical-thinking`, `progress-report`, `retro`, `strategic-compact`, `memory`, `context-audit`, `continuous-learning-v2`, `claudish-usage` |
+| Specialist agents | `.agents/specialists/` | Read-only reviewers and scouts: `code-reviewer`, `security-reviewer`, `silent-failure-hunter`, `typing-contract-reviewer`, `prose-accuracy-reviewer`, `sdd-implementer`, `plan-scout`, `explore`, `web-researcher`, … |
+| Ambient rules | `.agents/rules/` | Guardrails loaded by trigger or citation (worktree lifecycle, memory consent, model-tier assignment, response contract, review loops, test hygiene, …), each with its background in `.agents/references/rule-background/` |
+| Guard hooks | `.agents/hooks/` | Python guards: dangerous-git blocking, ripgrep enforcement, context-budget caps, protected-path writes, memory-consent, review-loop one-round cap, background-only builder dispatch |
+| Orchestration scripts | `.agents/scripts/` | `worktree_acquire.py` (per-run capped worktree allocator), `spec_staleness.py` (citation freshness), `sync_claude_subagent_limit.py`, secret/antipattern/duplication scanners |
 | Python runtime | `agentic_workflows/` | The vendored, stdlib-only modules everything above calls (guards, ledgers, lease authority, `gh`-based PR client, secret scanner) |
 | Tests | `tests/` | Unit tests for the runtime, the hooks, the install tooling, and the skill/projection contracts |
 
@@ -80,7 +81,7 @@ overrides can't leak between repos):
 
 ```toml
 [worktrees]
-max_concurrent = 5        # per-run worktree + in-flight agent cap
+max_concurrent = 3        # per-run worktree + in-flight agent cap
 
 [project]
 verify_cmd = "make verify"  # your project's verification command (must be
@@ -95,25 +96,26 @@ fixture = "path/to/fixture"  # only if you use technical-spike
 In Claude Code or ZCode, inside an installed repo:
 
 ```
-/detailed-plan fix the flaky checkout test in payments
+/spec fix the flaky checkout test in payments
 ```
 
-produces `docs/plans/<slug>.md` — a grouped, TDD-shaped execution plan — and
-hands you the command to run it:
+produces `docs/specs/<date>-<slug>.md` — a lean, repository-grounded,
+size-budgeted specification with scenario-driven acceptance criteria — and,
+once you approve it, hands you the command to build it:
 
 ```
-/parallel-subagent-driven-development docs/plans/<slug>.md --dont-stop --dont-ask --dont-defer
+/implement docs/specs/<date>-<slug>.md
 ```
 
-which creates the run branch and worktrees, dispatches a fresh implementer
-subagent per task, reviews and lands each group in dependency order, runs
-one integration review-fix loop plus your verify command, scans the diff for
-secrets, pushes with the single canonical form, and opens a GitHub pull
-request — the PR review is your human checkpoint. Worktrees are released
-automatically as the run completes.
+which admits the run, creates the run branch and worktrees, cuts one task
+list, dispatches a fresh implementer subagent per task with every worktree
+slot busy, merges each task with quick checks, catches up with main, runs
+one code-review-fix loop over the whole change plus your verify command,
+scans the diff for secrets, pushes with the single canonical form, and opens
+a GitHub pull request — the PR review is your human checkpoint. Worktrees
+are released automatically as the run completes.
 
 Other entries: `/architect` (proposal/conformance architecture passes),
-`/task-spec` (turn a vague ticket into a grounded spec),
 `/root-cause-analysis` (evidence-first investigation), `/deliberation`
 (decision notes), `/extract-issues` (log mining), `/commit-message`.
 
@@ -122,32 +124,32 @@ Other entries: `/architect` (proposal/conformance architecture passes),
 | Capability | Claude Code | ZCode |
 |---|---|---|
 | Slash commands, skills, rules | ✅ | ✅ (commands + skills; rules read via AGENTS.md) |
-| Typed specialist dispatch | ✅ native subagents | ✅ via role-file-briefed general-purpose agents (zcode-compat substitutions) |
+| Typed specialist dispatch | ✅ native subagents | ✅ via role-file-briefed agents |
 | Guard hooks (PreToolUse, …) | ✅ enforced | ❌ prose-only (recorded degradation) |
-| Background dispatch + wake lifecycle | — | ✅ |
+| Background dispatch + wake lifecycle | ✅ | ✅ |
 | PR landing | ✅ via `gh` | ✅ via `gh` |
 
 The design is deliberately multi-host with **explicit degradation notes**:
-capabilities a harness lacks are recorded as accepted losses in
-`references/zcode-compat.md`, never silently assumed away.
+capabilities a harness lacks are recorded as accepted losses next to the
+step that needs them, never silently assumed away.
 
 ## Architecture
 
 ```
-        slash command (/detailed-plan)          ── planning, evidence-gated
+        slash command (/spec)                   ── lean, grounded specification
                       │
-              approved plan (docs/plans/)
+        approved spec (docs/specs/)
                       │
-   /parallel-subagent-driven-development        ── the execution engine
+        /implement                              ── the execution engine
                       │
      ┌───────────┬─────────────┬───────────┐
-     │ group wt 1 │ group wt 2 │    ...    │   ≤ N worktrees, per-run cap
-     │ implement→ │ implement→ │           │   one fresh subagent per task
-     │  review    │  review    │           │   review per group pass
+     │ task wt 1 │ task wt 2   │    ...    │   ≤ N worktrees, per-run cap
+     │ builder 1 │ builder 2   │           │   one fresh subagent per task,
+     │  → merge  │  → merge    │           │   every slot busy
      └─────┬─────┴─────┬──────┴─────┬─────┘
-        rolling dependency-order merge     (integration worktree)
+        rolling merge per finished task    (integration worktree)
                       │
-      code-review-fix-loop (capped)  +  <verify-cmd> + secret scan
+      code-review-fix-loop (one round)  +  <verify-cmd> + secret scan
                       │
         git push -u origin HEAD:<branch>  →  gh pr create
                       │

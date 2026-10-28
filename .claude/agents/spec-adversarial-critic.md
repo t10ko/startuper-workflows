@@ -1,0 +1,1 @@
+../../.agents/skills/spec/agents/adversarial-critic.md

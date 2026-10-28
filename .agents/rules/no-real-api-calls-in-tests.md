@@ -70,31 +70,22 @@ service), reached indirectly through an HTTP request the test makes — not
 visible by grepping the test file itself. Look at what the exercised
 route/service actually does, not just what the test file literally imports.
 
-## Mechanical enforcement
-
-An autouse conftest fixture can fail any test which leaves a background job
-still running at its own teardown (an active-jobs registry still non-empty),
-regardless of which production code
-path triggered the spawn. This is the same kind of mechanical, non-optional
-enforcement this repo already uses for other invariants (e.g. a check that
-enforces dependency injection over monkeypatching) — a written rule alone is
-not sufficient, because the failure mode here is silent and can hide for a
-long time before parallel execution (or
-bad luck) surfaces it.
-
 ## Existing infrastructure to reuse, not duplicate
 
 - Socket-level outbound-network guards and paid-provider-SDK guards (autouse
   conftest fixtures) catch real calls made *synchronously within a test's own
-  body*.
+  body*. *Standalone degradation: upstream's `tests/conftest.py` ships these
+  guards; this repo's conftest does not yet — add them here before the first
+  test that can reach the network.*
 - A live-test marker (e.g. `@pytest.mark.live_api`) plus an opt-in CLI flag
   (e.g. `--allow-live-api`) is the only sanctioned way to write an
   intentionally
   live test. It is never enabled by default in any verify target, the
   pre-commit test hook, or CI — it is opt-in only, and as of this writing
-  zero tests use it. (Corrected 2026-09-08 with the creator's approval: this
-  file used to say the repo had no CI pipeline at all, which stopped being
-  true when a CI pipeline landed. That pipeline runs the project's verify
-  command (configured at `[project] verify_cmd` in `.agents/config.toml`),
-  which does not pass `--allow-live-api`, so the statement it supported still
-  holds.)
+  zero tests use it.
+
+## Background
+
+The incident that surfaced this rule, how the teardown check enforces it, and
+the history of the CI statement above:
+`.agents/references/rule-background/no-real-api-calls-in-tests.md`.

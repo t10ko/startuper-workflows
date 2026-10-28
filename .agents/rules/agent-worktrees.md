@@ -1,22 +1,36 @@
 ---
-trigger: always_on
+trigger: glob
+globs: "**/.agents/skills/implement/**,**/.agents/skills/code-review-fix-loop/**,**/.agents/scripts/worktree_acquire.py,**/agentic_workflows/worktree_capacity.py,**/agentic_workflows/git_write_guard.py,**/agentic_workflows/git_state_scope.py,**/.agents/hooks/block_git_mutations.py,**/.agents/config.toml"
+paths:
+  - "**/.agents/skills/implement/**"
+  - "**/.agents/skills/code-review-fix-loop/**"
+  - "**/.agents/scripts/worktree_acquire.py"
+  - "**/agentic_workflows/worktree_capacity.py"
+  - "**/agentic_workflows/git_write_guard.py"
+  - "**/agentic_workflows/git_state_scope.py"
+  - "**/.agents/hooks/block_git_mutations.py"
+  - "**/.agents/config.toml"
 ---
 
 # Agent-Owned Worktrees
 
 Recorded 2026-08-03 alongside the git-mutation guard change that finally lets
 agents clean up after themselves. Before this, `git worktree remove --force`
-and `git branch -D` were hard-blocked everywhere, and the parallel-SDD
-workflow told agents to keep every worktree until a human typed "merged" or
-"abandon" — a run that ended any other way left its worktree behind forever.
+and `git branch -D` were hard-blocked everywhere, and agents were told to
+keep every worktree until a human typed "merged" or "abandon" — a run that
+ended any other way left its worktree behind forever.
 `.agents/rules/block-git-mutations.md` mirrors the same guard in prose but is
 deliberately excluded from `.claude/rules/` auto-load (see
 `.agents/rules/README.md`) on the reasoning that a hook enforces a *prohibition* whether or
 not an agent has read it. That reasoning does not cover a *permission*: an
 agent that never reads this file will keep escalating a dirty worktree to a
 human because nothing tells it force-removal is now allowed. This file is
-that statement, and it is auto-loaded specifically so the permission below is
-usable in practice.
+that statement. It loads only when a session reads the worktree tooling, the
+implement or code-review-fix-loop skills, or the
+git guard: worktree creation and removal are script-only (below), so the
+agents that need the permission are exactly the ones reading those files, and
+AGENTS.md, section "Agent Orchestration", keeps the always-on summary every
+other session sees.
 
 ## The agent-owned root
 
@@ -31,7 +45,7 @@ hand force-removal over directories this repo does not manage.
 ## Nothing serializes two actors in one worktree
 
 The ownership above is a permission to work in isolation, not
-exclusivity. This limit is stated here — in the always-loaded file an
+exclusivity. This limit is stated here — in the worktree rule file an
 actor reads before touching any tree — because this is where the
 acting party has to meet it. Nothing in the guard, the hooks, or this
 repository's tooling serializes a reviewer, or any second actor,
@@ -160,11 +174,19 @@ N's single machine-readable owner is `.agents/config.toml`
 (`[worktrees] max_concurrent`), read by the
 acquire script and the Claude Code hook backstop alike through
 `agentic_workflows/worktree_capacity` — this file deliberately restates no number,
-because a second store is how caps rot. Agents never change N. The hook
-backstop runs in Claude Code only; harnesses without PreToolUse hooks keep
-the script's own refusals but lose the mechanical backstop against a raw
-command (the parallel-subagent-driven-development skill's
-`references/zcode-compat.md` records that accepted loss).
+because a second store is how caps rot. Claude Code also enforces N as each
+session's limit on running subagents through
+`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` in `.claude/settings.json`, a copy
+`.agents/scripts/sync_claude_subagent_limit.py` writes from this value —
+never edited directly. A dispatch refused with `Concurrent subagent limit
+reached` is sent again after the next completion notice, never dropped.
+Agents never change N. The hook
+backstop runs in Claude Code only; harnesses without PreToolUse
+hooks — and ZCode's dispatched subagents and workflow agents — keep the
+script's own refusals but lose the mechanical backstop against a raw
+command — accepted, since Claude Code and ZCode are the hosts that run
+the build workflow, the workflow that
+leases worktrees this way.
 
 Removal itself is **automatic, never a human gate**: a worktree is
 released by the script the moment its holder's work has merged (or, for a
@@ -177,7 +199,7 @@ path refuses otherwise.
 ## What's unrestricted inside — scoped to the session's own `cwd`
 
 <!-- BEGIN GENERATED: git-state-scope -->
-<!-- Rendered from agentic_workflows/git_state_scope.py by scripts/render_git_state_scope_block.py; regenerate with `python3 scripts/render_git_state_scope_block.py --apply` — never hand-edit this block. tests/unit/test_git_state_scope_block.py fails on any drift from the declaration. -->
+<!-- Rendered from agentic_workflows/git_state_scope.py — never hand-edit this block. tests/unit/test_git_state_scope.py fails on any drift from the declaration. *Standalone degradation: upstream regenerates this block with scripts/render_git_state_scope_block.py; this repo has no renderer, so update the declaration and this block together.* -->
 
 What each `git` subcommand touches, declared once in code. The classification
 covers subcommands only — never flags or operand shapes — and a subcommand with
@@ -209,7 +231,7 @@ scope was never verified, while `git submodule` is denied only on its force
 forms, each documented in `.agents/rules/block-git-mutations.md`. The block
 is rendered from
 `agentic_workflows/git_state_scope.py`, and
-`tests/unit/test_git_state_scope_block.py` fails on any drift, so this file
+`tests/unit/test_git_state_scope.py` fails on any drift, so this file
 never restates the classification in prose — a second, untested store is how
 the old hand-written list rotted. (Recorded 2026-08-28: the ten-subcommand
 relaxation this section used to enumerate did not survive its own derivation
@@ -299,8 +321,8 @@ This has to be target-gated rather than cwd-scoped in the first place: git
 itself refuses to remove the worktree you are currently standing in, so a
 cwd-scoped rule would describe an operation that can never happen — exactly
 the shape of the cleanup this rule exists to enable (removing a *finished*
-worktree from outside it, e.g. from the main checkout at the parallel-SDD
-workflow's automatic post-merge release or its Step 11 integration-worktree
+worktree from outside it, e.g. from the main checkout at the build
+workflow's automatic post-merge release or its own integration-worktree
 release).
 
 ## `cwd` is a snapshot, not tracked shell state
@@ -342,8 +364,9 @@ refuses the write shapes a command names in its own operands — while
 interpreter-mediated Bash writes (`python -c`, a script handed to an
 interpreter, a `bash -c`/`eval` body) remain open, stated open.
 `block-git-mutations.md`'s `git config` section carries the full
-two-surface statement; the ownership-anchor bullet under "Known gaps"
-below applies it to the pointer file.
+two-surface statement; the ownership-anchor route under "Known gaps" in
+`.agents/references/rule-background/agent-worktrees.md` applies it to the
+pointer file.
 
 `push` is not on this list because it was never flatly blocked in the first
 place: exactly one shape — `git push -u origin HEAD:<branch>` — can be
@@ -351,8 +374,8 @@ authorized, and only when the branch is not `main`, is recorded as owned by
 an active run, and the pushed commit matches that run's verify-status and
 secret-scan-clean SHAs. Every other shape is denied. **This authorization
 chain is unchanged by the agent-owned-worktree tier** — being inside one
-neither relaxes nor tightens it, and the parallel-SDD workflow's own Step 10
-push relies on exactly this staying true. Full mechanics:
+neither relaxes nor tightens it, and the build workflow's own push step
+relies on exactly this staying true. Full mechanics:
 `.agents/rules/block-git-mutations.md`'s push section.
 
 `--no-verify` and `git commit` keep their **existing, broader** predicate —
@@ -366,7 +389,7 @@ conflate the two predicates: "agent-owned worktree" is strictly narrower than
 ## The `sdd/`/`plan/` carve-out
 
 `git branch -D <name>` is permitted only when every operand starts with
-`sdd/` or `plan/` — the two branch-name prefixes the parallel-SDD workflow
+`sdd/` or `plan/` — the two branch-name prefixes the build workflow
 owns. Force-deleting one of those is that workflow's own designed cleanup;
 force-deleting anything else destroys someone else's work.
 
@@ -374,44 +397,5 @@ force-deleting anything else destroys someone else's work.
 
 Path-based ownership is a guardrail against mistakes and against the
 enumerated git commands above. It is **not** a security boundary against an
-agent that can run arbitrary Bash:
-
-- `bash -c "git worktree remove -f /anything"` is invisible to this guard:
-  `strip_shell_wrappers` does not strip `bash`/`sh`, and the quoted body is a
-  single token. This gap predates this change; letting forced removal
-  through for agent-owned paths makes it more valuable to an attacker who
-  can already run arbitrary Bash, not newly unsafe.
-- **The ownership anchor is no longer rewritable through the tool layer —
-  closed per surface, with one stated residual.** A worktree's `.git`
-  pointer file is an ordinary writable file, and rewriting its `gitdir:`
-  line re-points the root every ownership decision is anchored on; this
-  entry recorded that as an open gap. The write is now refused on **both**
-  surfaces where the route can be decided, each closure naming its
-  surface. The **file-edit** route (`block_git_internals_edit.py`) refuses
-  every path at or below a `.git` entry — the pointer file is a *file*
-  named `.git`, reachable by no filename rule, so the guard is a path
-  class, and the class is not anchored to this repository, so a wholly
-  fabricated directory with its own hand-written `.git` file is refused
-  the same way. The **Bash** route (`block_protected_path_write.py`)
-  refuses the same class when the command names the path in its own
-  operands — redirects, heredocs, `tee`, `sed -i`, `cp`/`mv`/`dd
-  of=`/`install` destinations, `ln`. Stated open on the Bash route only:
-  an interpreter writing through its own runtime (`python -c`, a script
-  handed to an interpreter, a `bash -c`/`eval` body) is invisible to an
-  operand recognizer —
-  the same route the orchestration's own legitimate record writes travel —
-  so the file-edit refusal does not cover it, and no statement here may
-  read as if it did. This remains the mirror image of the `worktree move`
-  gap below: that one relabels a *target*; this one redirected the *root*
-  the target is checked against.
-- `git worktree move <human-worktree> .agents.worktrees/pwned` relabels a
-  human's own worktree as agent-owned by path alone. A plain `mv` of the
-  directory achieves the identical relabeling with no git subcommand at
-  all — its operands name no protected path, so neither write guard sees
-  it. Where that route once also leaned on a hand-edited `.git` file, that
-  leg is now refused on both surfaces (see the ownership-anchor bullet
-  above). Restricting `worktree move`'s destination operand is
-  the natural follow-up and is not part of this change.
-- `sdd/` and `plan/` are agent-writable branch namespaces. A human branch
-  that happens to use either prefix is force-deletable under this rule the
-  same as an agent's own.
+agent that can run arbitrary Bash. The known routes around it are listed in
+`.agents/references/rule-background/agent-worktrees.md`.

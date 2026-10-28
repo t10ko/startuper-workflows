@@ -2,7 +2,7 @@
 name: incident-debugger
 description: Diagnostic investigator for test failures, flaky behaviors, and system incidents. Analyzes tracebacks, logs, and state to identify root cause without changing production or test code, writes its full diagnosis to the single path its brief names, and returns a bounded card.
 tools: Bash, Read, Write, Glob, Grep, mcp__serena__find_symbol, mcp__serena__get_symbols_overview, mcp__serena__find_referencing_symbols, mcp__serena__find_declaration, mcp__serena__find_implementations
-effort: max
+effort: high
 ---
 
 # Incident Debugger Specialist

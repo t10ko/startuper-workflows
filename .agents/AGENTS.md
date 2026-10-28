@@ -21,23 +21,22 @@ repo root.
 
 | Agent                       | Purpose                                | When to Use                                      |
 | --------------------------- | -------------------------------------- | ------------------------------------------------ |
-| detailed-plan               | Implementation planning                | Complex features, refactoring                    |
 | architect                   | Solution selection and gating          | Architectural decisions                          |
 | tdd-guide                   | Test-driven development                | New features, bug fixes                          |
 | security-reviewer           | Vulnerability detection                | Before commits, sensitive code                   |
-| py-antipattern-specialist   | Python antipattern and typing compliance | Pyright, typing contracts, and antipattern rules |
-| sdd-implementer             | Task-level TDD implementation          | Parallel SDD task dispatch within worktrees      |
-| sdd-reviewer                | Group-level code and spec review       | Parallel SDD post-group review within worktrees  |
+| typing-contract-reviewer    | Typing-contract review: antipattern classification, type-declaration audit, duplication escalation gate | Pyright, typing contracts, antipattern rules, new or changed type declarations |
+| sdd-implementer             | Task-level TDD implementation          | Build-loop item dispatch within worktrees        |
 | plan-scout                  | Read-only codebase reconnaissance      | Plan scouting, file mapping, architecture research|
+| explore                     | Read-only fan-out search; replaces any built-in explorer | Locating code across many files when only the conclusion is needed |
 | dimension-reviewer          | Dimension-specific plan review         | Detailed plan review across specialist dimensions|
 | incident-debugger           | Root-cause debugging and diagnostics   | Failure analysis, stack traces, bug reproduction |
 | diff-scout                  | Git diff and change analysis           | Commit message authoring, PR diff review         |
 | code-reviewer               | Diff review against AGENTS.md and rules | Scoped git diff audits, pre-merge review         |
 | silent-failure-hunter       | Silent-failure detection in code paths | Swallowed exceptions, unawaited coroutines, unhandled rejections |
 | pr-test-analyzer            | Test-quality audit of changed test files | Assertion strength, edge-case coverage, mock isolation |
-| type-design-analyzer        | Type-design review for encapsulation and invariants | New or changed type declarations in a diff       |
-| comment-analyzer            | Comment and docstring accuracy audit   | Stale comments, misplaced findings in a diff     |
-| code-simplifier             | In-place complexity reduction, behavior preserved | Simplifying files a reviewed change already touched |
+| prose-accuracy-reviewer     | Prose accuracy: comment/docstring audit + prompt-authoring compliance | Stale or misplaced comments in a diff; LLM prompt and agent-instruction changes |
+| web-researcher              | Cheap external web-research helper     | Looking things up outside the repository         |
+| code-simplifier             | In-place complexity reduction and ordinary deduplication, behavior preserved | Simplifying files a reviewed change already touched; extracting duplicates |
 
 ## Agent Orchestration
 
@@ -63,10 +62,13 @@ write plan.
 
 Use agents proactively without user prompt:
 
-- Complex feature requests → **detailed-plan**
+- Complex feature requests → `/spec`, then `/implement` once approved
 - Bug fix or new feature → **tdd-guide**
 - Architectural decision → **architect**
 - Security-sensitive code → **security-reviewer**
+- Locating code across many files when only the conclusion is needed → **explore**
+- External lookup outside the repository → **web-researcher**
+- Stale comments in a diff, or changes to prompt/system-instruction sources → **prose-accuracy-reviewer**
 - Unknown root cause / incident postmortem → **root-cause-analysis**
 
 Use subagents extensively for complex work when scopes are independent —
@@ -118,10 +120,12 @@ internal developer diagnostics.
 - No deep nesting (>4 levels)
 - Proper error handling, no hardcoded values
 - Readable, well-named identifiers
+- **Search Tooling & Scoping:** Use `rg` exclusively; never search with `grep`. Never run search commands from the repo root when working in a worktree; always scope the search to the active worktree or specific target paths to avoid traversing `.agents.worktrees/*`.
+- **Review loops remember and end on purpose:** each round of an automatic review or repair loop sees a one-line-per-finding ledger of at least the last three rounds, and every such loop has a cap that ends in a named fail or accept-last, skipping the review of an attempt it will accept anyway; owner review rounds have no cap (`.agents/rules/review-loops-remember-and-end.md`).
 
 ## Testing Requirements
 
-**Coverage: 80%+ tracked as a health indicator, not a hard gate** — `.agents/workflows/detailed-plan.md` §5's Test Admission Gate governs which tests actually get written.
+**Coverage: 80%+ tracked as a health indicator, not a hard gate** — `.agents/references/test-admission-gate.md` §5's Test Admission Gate governs which tests actually get written.
 
 Test types (all required):
 
@@ -141,11 +145,13 @@ Troubleshoot failures: check test isolation → verify mocks → fix implementat
 
 ## Development Workflow
 
-0. **Harden the spec (when the task is ambiguous or risky)** — Run `/task-spec` to
+0. **Harden the spec (when the task is ambiguous or risky)** — Run `/spec` to
    turn a vague ticket/task description into a precise, repository-grounded
    specification (behavior, authorization, data semantics, contracts) before
-   planning. Skip for small, well-defined changes.
-1. **Plan** — Use detailed-plan workflow, identify dependencies and risks, break into phases
+   building. Skip for small, well-defined changes.
+1. **Build** — Run `/implement` on the approved spec; its run lead cuts the
+   task list, briefs and sequences one builder at a time per free worktree
+   slot, and holds findings for the end — no separate plan document
 2. **TDD** — Use tdd-guide agent, write tests first, implement, refactor
 3. **Review** — Review the diff immediately, address CRITICAL/HIGH action items
 4. **Capture knowledge in the right place**
@@ -163,7 +169,7 @@ Troubleshoot failures: check test isolation → verify mocks → fix implementat
 
 **PR workflow:** Analyze full commit history → draft comprehensive summary → include test plan → push with `-u` flag.
 
-**Worktrees:** create, release, and inspect them only through `.agents/scripts/worktree_acquire.py` (`acquire`/`status`/`release`), which enforces the on-disk cap N from `.agents/config.toml` — never a raw `git worktree add`; they live only at `.agents.worktrees/<name>`, a direct child of the main checkout — the one agent-owned root (a raw `git worktree add` anywhere else is blocked, and outside that root entirely is prohibited). Inside it, the usual worktree-scoped deny-list (`reset --hard`, `clean`, `restore`, `checkout`, `switch`, `bisect`, `update-index`, `stash drop`/`clear`, `tag -f`, `submodule --force`) is permitted. Force-removing a worktree and force-deleting a branch are separate and gated by target, not by standing inside one: `git branch -D` runs from anywhere as long as every named branch starts `sdd/`/`plan/` (a branch name is never a path, so `cwd` never affects it), and `git worktree remove --force` (same for `worktree add`'s target) is authorized as long as its `<path>` operand *resolves* to an agent-owned location — a bare relative operand resolves against the session's own `cwd`, so use an absolute path, or `-C <main-checkout-path>` plus a path relative to it (both work from anywhere *inside this repository*, not literally anywhere — the ownership anchor itself always follows the session's own actual working directory, never the `-C` value, so a shell outside the repo entirely still fails closed). `send-pack`, `config`, `remote` writes, `gc --aggressive`/`--prune`, and `reflog expire`/`delete` stay blocked everywhere; `push` keeps its own separate, unchanged canonical-form authorization (`git push -u origin HEAD:<branch>` only) either way — the parallel-SDD workflow's own push step relies on exactly this staying true. Full rule — the script-only creation rule, the durability invariant, and known gaps: `.agents/rules/agent-worktrees.md`.
+**Worktrees:** create, release, and inspect them only through `.agents/scripts/worktree_acquire.py` (`acquire`/`status`/`release`), which enforces the on-disk cap N from `.agents/config.toml` — never a raw `git worktree add`; they live only at `.agents.worktrees/<name>`, a direct child of the main checkout — the one agent-owned root (a raw `git worktree add` anywhere else is blocked, and outside that root entirely is prohibited). Inside it, the usual worktree-scoped deny-list (`reset --hard`, `clean`, `restore`, `checkout`, `switch`, `bisect`, `update-index`, `stash drop`/`clear`, `tag -f`, `submodule --force`) is permitted. Force-removing a worktree and force-deleting a branch are separate and gated by target, not by standing inside one: `git branch -D` runs from anywhere as long as every named branch starts `sdd/`/`plan/` (a branch name is never a path, so `cwd` never affects it), and `git worktree remove --force` (same for `worktree add`'s target) is authorized as long as its `<path>` operand *resolves* to an agent-owned location — a bare relative operand resolves against the session's own `cwd`, so use an absolute path, or `-C <main-checkout-path>` plus a path relative to it (both work from anywhere *inside this repository*, not literally anywhere — the ownership anchor itself always follows the session's own actual working directory, never the `-C` value, so a shell outside the repo entirely still fails closed). `send-pack`, `config`, `remote` writes, `gc --aggressive`/`--prune`, and `reflog expire`/`delete` stay blocked everywhere; `push` keeps its own separate, unchanged canonical-form authorization (`git push -u origin HEAD:<branch>` only) either way — the build workflow's own push step relies on exactly this staying true. Full rule — the script-only creation rule, the durability invariant, and known gaps: `.agents/rules/agent-worktrees.md`.
 
 ## Architecture Patterns
 
@@ -178,7 +184,7 @@ Troubleshoot failures: check test isolation → verify mocks → fix implementat
 **Context management:** Avoid last 20% of context window for large refactoring and multi-file features. Lower-sensitivity tasks (single edits, docs, simple fixes) tolerate higher utilization.
 
 **Subsystem debugging:** Route work to the closest specialist first, then fall back
-to **detailed-plan** or **architect** if the issue spans multiple domains.
+to **architect** or `/spec` if the issue spans multiple domains.
 
 ## Project Structure
 

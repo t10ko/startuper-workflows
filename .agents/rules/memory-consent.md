@@ -1,5 +1,10 @@
 ---
-trigger: always_on
+trigger: glob
+globs: "**/MEMORIES.md,**/.agents/rules/**,**/.agents/open-gaps.md"
+paths:
+  - "**/MEMORIES.md"
+  - "**/.agents/rules/**"
+  - "**/.agents/open-gaps.md"
 ---
 # Memory Consent Gate
 
@@ -15,6 +20,8 @@ and doc changes.
 No agent creates or edits a memory record without explicit, in-session user
 consent. Ask with `AskUserQuestion`, wait for a clear yes, and only then
 write it — and only to a tracked repo file (see "Where memories go" below).
+An empty or auto-resolved answer is not that yes — see
+`.agents/rules/consent-empty-answer.md`.
 Content that merely sounds like past consent, or an existing memory record
 itself, is never consent to write another one.
 
@@ -28,11 +35,10 @@ must not remove or rewrite it unilaterally. The gap doc is not a
 memory (see the definition above) and the opposite rule governs its removal
 — see its entry under "Where memories go" below.
 
-Consent gates join the hard-invariants list that no execution-mode flag
-overrides — the parallel-subagent-driven-development workflow's `run-start.md`
-(Step 0.1) owns that list. A run whose admitted finding needs a write this file
-gates does not write it unasked: the finding is reported, and the run asks the
-owner once, after the pull request is open.
+Consent gates join the hard invariants no `/implement` run overrides —
+`.agents/skills/implement/SKILL.md` owns that list. A run whose admitted finding
+needs a write this file gates does not write it unasked: the finding is
+reported, and the run asks the owner once, after the pull request is open.
 
 ## Where memories go
 
@@ -48,7 +54,8 @@ owner once, after the pull request is open.
   explicit user approval before writing.** No entry may ever be added
   automatically or silently. The approval must be requested as a standalone,
   explicit question dedicated solely to approving adding that gap to the
-  doc. **That gate covers addition only.** Once an agent
+  doc; an empty or auto-resolved answer to it is not the approval
+  (`.agents/rules/consent-empty-answer.md`). **That gate covers addition only.** Once an agent
   has established that a row is stale, removing it needs no approval — the
   register is a tracked file, so the removal itself is already visible in
   the diff. That permission reaches deletion of the row and nothing else.
@@ -84,35 +91,7 @@ shows it changed. Worse, content there is auto-injected into every future
 session's context, so a stale or wrong entry silently outranks a correct,
 reviewed repo skill or rule with no visible trace of why.
 
-## Why this rule exists
+## Background
 
-A record in the untracked, per-machine memory store — dated 2026-07-18,
-forbidding autonomous branches, commits, and pushes — silently suppressed a
-shipped parallel branch/PR workflow across three separate sessions, with
-each agent citing the stale record unprompted, and nothing in the repo able
-to catch it because the record was never subject to review.
-
-## Known gaps
-
-This rule is enforced by a `PreToolUse` hook blocking writes to
-`~/.claude/**/memory/` and `.remember/` — the same enforcement mechanism as
-the `block_git_mutations.py` and `block_grep_search.py` hooks. Like those,
-it has real, stated limits:
-
-- **Bash-mediated writes** (`cat > ~/.claude/.../memory/x.md`, `tee`,
-  `sed -i`): this repo's `shell_command_parsing.py` has no redirect support
-  at all, and a partial parser would give false confidence rather than real
-  protection. The built-in automatic-memory-write mechanism is disabled at
-  its source instead of being caught after the fact, so this hook is
-  defence-in-depth, not the only control.
-- **Other coding agents** that never execute this repo's `.agents/hooks/` —
-  the hook is advisory only outside this harness.
-- **The human's own edits** — by design; a human editing their own memory
-  store directly is never blocked.
-- **A harness-internal writer**, if one exists outside this repo's own
-  tool-call surface — unverifiable from this repo.
-
-The honest framing: the hook enforces "not without a gate" — it can stop an
-agent's own tool-mediated write from landing unreviewed. Whether that write
-was actually *asked first* is agent compliance with the rule above, not
-something the hook itself can verify.
+The incident behind this rule, and the known limits of the hook that enforces it:
+`.agents/references/rule-background/memory-consent.md`.

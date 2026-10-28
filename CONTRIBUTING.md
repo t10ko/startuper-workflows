@@ -56,8 +56,11 @@ Rules that keep this maintainable:
 
 ## Design notes worth reading before changing the engine
 
-`parallel-subagent-driven-development` and `code-review-fix-loop` carry
-`design-notes.md` files recording the measured failures that shaped their
-current rules (the proportionality-shaped failures, the iteration-cap
-history, the quota-exhaustion incident, the sequential-fix cost). A change
-that reopens one of those failure modes needs to say why it won't recur.
+`spec` carries a `design-notes.md` recording the measured failures that
+shaped its current rules (the delegation tool-call budget that truncation
+replaced, the grounding-artifact file-read measurement), and
+`code-review-fix-loop` plus the one-round cap carry their measured history
+in `agentic_workflows/review_loop_iterations.py`'s module docstring (64
+runaway iterations across 6 sessions before the cap became mechanical). A
+change that reopens one of those failure modes needs to say why it won't
+recur.

@@ -1,6 +1,6 @@
 ---
 name: retro
-description: End-of-session reflection that turns real session signals (corrections, recurring review findings, friction, surprises) into durable, repo-shared knowledge — proposed .agents/instincts/ entries or MEMORIES.md lines. Always asks before writing anything; never persists automatically. Use when the user says "retro", "wrap up", "what did we learn", "capture learnings", "log this as a lesson", or after a non-trivial session/PR lands.
+description: End-of-session reflection that turns real session signals (corrections, recurring review findings, friction, surprises) into durable, repo-shared knowledge — proposed .agents/instincts/ entries or MEMORIES.md lines. Always asks before writing anything. Use when the user says "retro", "wrap up", "what did we learn", "capture learnings", or after a non-trivial session/PR lands.
 disable-model-invocation: true
 ---
 
@@ -42,7 +42,7 @@ Don't conflate them: filing a personal preference as a repo-wide instinct overfi
 ### 3. Check for duplication before proposing anything
 
 ```bash
-grep -rn "<keyword>" AGENTS.md .agents/rules/ .agents/instincts/
+rg -n "<keyword>" AGENTS.md .agents/rules/ .agents/instincts/
 ```
 
 If root `AGENTS.md` or `.agents/rules/python-antipatterns.md` already states the lesson, the fix is pointing the model at the existing rule more prominently (or nothing) — not a new instinct file. New instincts should carry information *not already in AGENTS.md*, matching the standard this repo already holds (see the trimmed `.agents/instincts/personal/` set — no entry duplicates a root-doc rule).

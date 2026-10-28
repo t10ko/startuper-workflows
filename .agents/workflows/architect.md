@@ -29,8 +29,8 @@ grounds. Everything else has an owner.
 - `.agents/workflows/deliberation.md` owns every file under
   `docs/decision-notes/`. Surface the decision in chat and offer the note; only
   the user's explicit go-ahead creates one.
-- `.agents/workflows/detailed-plan.md` owns tasks, tests, and sequencing. You
-  stop at the priced proposal and hand off.
+- `/implement`'s lead (`.agents/skills/implement/SKILL.md`) owns items,
+  tests, and sequencing. You stop at the priced proposal and hand off.
 
 ## Product Architecture Lens
 
@@ -121,8 +121,9 @@ criterion; this gate owns applying it to the Step 0 class.
 State three things about the candidate that passed.
 
 - **Migration** — one diff that replaces the contract across producers,
-  consumers, and tests together. Never a compatibility branch, a flag, or a
-  dual path.
+  consumers, tests, and every existing stored data shape together
+  (`.agents/rules/migrate-projects-never-shim.md`). Never a compatibility
+  branch, a flag, or a dual path.
 - **Blast radius** — the files, call sites, and stored data the diff reaches,
   counted rather than estimated.
 - **Reversal** — the one commit that undoes it, and what is lost by reverting.
@@ -202,3 +203,5 @@ A finding is never trimmed, dropped, or merged into a vaguer line to fit the
 five. Report the first five, then name the count and the subject of the rest
 under **Not covered:**. Read every owner, call site, and invariant the change
 reaches before choosing which five to report.
+
+Silently verify your reply matches the Output Contract above before sending.

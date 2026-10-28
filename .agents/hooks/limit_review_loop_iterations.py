@@ -1,4 +1,5 @@
-"""PreToolUse(Agent) cap: enforce code-review-fix-loop's --max-iterations.
+"""PreToolUse(Agent) caps for code-review-fix-loop: the one-round cap and
+the builders-run-in-background rule.
 
 Session state lives in the CONSUMER project's logs/ directory (anchored at
 $CLAUDE_PROJECT_DIR), never next to this file — this script is typically a
@@ -39,6 +40,22 @@ from agentic_workflows.review_loop_iterations import (
     store_ledger,
 )
 from agentic_workflows.time import utc_now
+
+# A builder runs minutes to hours; a blocking Agent call holds the lead's
+# turn open for all of it, and only a turn's final message reaches the
+# owner — so a blocking builder dispatch is a silent multi-hour build, not
+# a style choice (.agents/skills/implement/SKILL.md, "Builders run in the
+# background").
+BACKGROUND_DISPATCH_AGENT_TYPES = frozenset({"sdd-implementer"})
+
+BLOCKING_DISPATCH_DENIAL = (
+    "Blocking sdd-implementer dispatch refused: a builder runs minutes to "
+    "hours and a blocking call holds the lead's turn open the whole time, "
+    "silencing every progress report (only a turn's final message reaches "
+    "the owner). Re-dispatch with run_in_background: true and close the "
+    "turn — .agents/skills/implement/SKILL.md, 'Builders run in the "
+    "background'."
+)
 
 
 def project_dir() -> Path:
@@ -83,14 +100,36 @@ def extract_agent_types(payload: dict[str, object]) -> list[str]:
     return types
 
 
+def is_explicitly_blocking(payload: dict[str, object]) -> bool:
+    """Only an explicit `run_in_background: false` is a blocking dispatch.
+
+    Hosts whose subagent tool has no `run_in_background` parameter run every
+    subagent in the background and strip the key, so an absent key is not a
+    blocking dispatch.
+    """
+    tool_input = (
+        payload.get("tool_input") or payload.get("arguments") or payload.get("input")
+    )
+    if isinstance(tool_input, dict):
+        return tool_input.get("run_in_background") is False
+    return False
+
+
 def main() -> None:
     raw = sys.stdin.read()
     payload = json.loads(raw) if raw else {}
     if not isinstance(payload, dict):
         return
 
-    session_id = extract_session_id(payload)
     agent_types = extract_agent_types(payload)
+
+    if any(
+        agent_type in BACKGROUND_DISPATCH_AGENT_TYPES for agent_type in agent_types
+    ) and is_explicitly_blocking(payload):
+        sys.stderr.write(BLOCKING_DISPATCH_DENIAL + "\n")
+        raise SystemExit(2)
+
+    session_id = extract_session_id(payload)
 
     if not session_id or not agent_types:
         return

@@ -25,12 +25,28 @@ DELETED = (
 )
 
 
+def _content_lines(path: Path) -> list[str]:
+    """Non-blank, non-frontmatter lines — what actually costs context."""
+    raw = path.read_text(encoding="utf-8").splitlines()
+
+    body = raw
+    if raw and raw[0].strip() == "---":
+        closing = next(
+            (
+                index
+                for index, line in enumerate(raw[1:], start=1)
+                if line.strip() == "---"
+            ),
+            None,
+        )
+        if closing is not None:
+            body = raw[closing + 1 :]
+
+    return [line for line in body if line.strip() and line.strip() != "---"]
+
+
 def test_response_contract_stays_under_the_per_turn_ceiling() -> None:
-    content_lines = [
-        line
-        for line in CONTRACT.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    content_lines = _content_lines(CONTRACT)
     assert len(content_lines) <= PER_TURN_LINE_CEILING, (
         f"{CONTRACT.relative_to(ROOT)} has {len(content_lines)} content lines, "
         f"over the {PER_TURN_LINE_CEILING}-line ceiling; this file is "

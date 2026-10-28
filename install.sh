@@ -91,15 +91,33 @@ else
 fi
 echo "  .claude/commands, .claude/skills, .zcode/commands linked"
 
-# rules: per-file links, excluding the inventory README and the
-# block-git-mutations deny-list companion (deliberately NOT auto-loaded;
-# workflows read it explicitly before git-mutating steps).
+# rules: per-file links, excluding the set owned by
+# tests/unit/test_claude_projection.py's CLAUDE_RULES_EXCLUDED constant
+# (the inventory README, hook-enforced rules, and AGENTS-carried rules —
+# deliberately NOT auto-loaded). This script holds no second copy of that
+# set: it reads the constant from the shared checkout, so the projection
+# can never drift from the test that pins it.
 mkdir -p "$TARGET/.claude/rules"
+EXCLUDED_RULES="$(python3 - "$SRC" << 'PYEOF'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
+from tests.unit.test_claude_projection import CLAUDE_RULES_EXCLUDED
+
+print("\n".join(sorted(CLAUDE_RULES_EXCLUDED)))
+PYEOF
+)" || {
+  echo "  cannot read CLAUDE_RULES_EXCLUDED from $SRC; refusing to project rules" >&2
+  exit 1
+}
 for src_rule in "$SRC"/.agents/rules/*.md; do
   name="$(basename "$src_rule")"
-  case "$name" in
-    README.md|block-git-mutations.md) continue ;;
-  esac
+  skip=""
+  for excluded in $EXCLUDED_RULES; do
+    if [ "$name" = "$excluded" ]; then skip=1; break; fi
+  done
+  [ -n "$skip" ] && continue
   ln -sfn "../../.agents/rules/$name" "$TARGET/.claude/rules/$name"
 done
 # prune stale links: projections whose canonical rule file no longer exists

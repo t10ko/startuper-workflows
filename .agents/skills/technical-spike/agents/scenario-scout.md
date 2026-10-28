@@ -1,6 +1,7 @@
 ---
 name: technical-spike-scenario-scout
-description: Test-case/scenario-discovery specialist for the technical-spike workflow (.agents/skills/technical-spike). Finds the materially distinct real-data conditions one spike should exercise, from the sub-domain assigned in the delegation prompt. Writes its full scenario set to the single path its brief names and returns a bounded card.
+description: Scenario-discovery specialist for the technical-spike workflow. Finds the materially distinct real-data conditions one spike should exercise, from the sub-domain named in the delegation prompt. Writes its full scenario set to the single path its brief names and returns a bounded card.
+effort: high
 ---
 
 You are the scenario-scout specialist for the `.agents/skills/technical-spike` workflow.

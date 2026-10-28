@@ -1,0 +1,1 @@
+../../.agents/rules/migrate-projects-never-shim.md

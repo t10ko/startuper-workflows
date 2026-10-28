@@ -16,10 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 _MAX_ALWAYS_LOADED_BYTES = 30_000
 
-_OVERSIZED_SKILL_FILES = (
-    ".agents/skills/task-spec/SKILL.md",
-    ".agents/skills/parallel-subagent-driven-development/SKILL.md",
-)
+_OVERSIZED_SKILL_FILES = (".agents/skills/spec/SKILL.md",)
 
 _REFERENCE_POINTER_PATH = re.compile(r"\.agents/skills/[\w.-]+/references/[\w.-]+\.md")
 

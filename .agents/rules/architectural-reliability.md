@@ -1,5 +1,8 @@
 ---
-trigger: always_on
+trigger: glob
+globs: "agentic_workflows/**"
+paths:
+  - "agentic_workflows/**"
 ---
 
 # Architectural Reliability and Simplicity
@@ -10,7 +13,8 @@ For every non-trivial design:
 2. Reuse established project patterns before introducing components,
    dependencies, abstractions, configuration, or mutable states.
 3. Do not abstract around hypothetical variation. Abstract only around
-   demonstrated reuse or a genuinely volatile/risky boundary.
+   demonstrated reuse (at least three active use cases) or a genuinely
+   volatile/risky boundary.
 4. Define the source of truth, ownership, lifecycle, invariants, and
    consistency expectations for affected data.
 5. Define authorization for every state-changing or sensitive operation.
@@ -22,8 +26,8 @@ For every non-trivial design:
    operations and preserve actionable diagnostic context.
 9. Define timeout, rate-limit, unavailable, and degraded behavior for external
    dependencies.
-10. Preserve compatibility with existing data and clients. Identify migration,
-    rollback, and mixed-version behavior when relevant.
+10. Migrate existing project data in the same change instead of staying
+    compatible with it (`migrate-projects-never-shim.md`).
 11. Make important success, failure, and recovery outcomes observable.
 12. Specify how invariants, permissions, failure paths, and retry behavior
     will be verified.

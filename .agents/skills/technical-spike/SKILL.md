@@ -1,6 +1,6 @@
 ---
 name: technical-spike
-description: Run a throwaway, real-data feasibility/accuracy/performance spike for a feature idea before committing to implementation. Infers framing (hypothesis, success bar, data source, candidate count) and confirms it in 1-3 lightweight questions, fans out parallel scenario discovery, then fans out one real verify/ script per credible candidate approach (or runs the single credible one directly) and synthesizes an honest verdict. Writes real executable scripts under verify/ using real production code and real project fixtures; never mocks; never proposes implementation code outside verify/; never deletes or cleans up spike scripts. Distinct from task-spec (requirements document, forbids running code) and architect/detailed-plan (plan-only, no execution).
+description: Run a throwaway, real-data feasibility/accuracy/performance spike for a feature idea before committing to implementation. Confirms framing (hypothesis, success bar, data source, candidate count) in 1-3 lightweight questions, fans out parallel scenario discovery, then runs one real verify/ script per credible candidate approach and synthesizes an honest verdict. Real production code and project fixtures only; never mocks; never proposes implementation outside verify/; never deletes spike scripts. Distinct from spec (requirements document, no code) and architect (plan-only).
 disable-model-invocation: true
 effort: medium
 ---
@@ -16,8 +16,8 @@ This skill answers questions of the shape "should we build X" or "does approach 
 It is not the right tool for everything adjacent to it:
 
 - A bug, regression, or unexpected behavior in code that already exists → use `.agents/workflows/root-cause-analysis.md`, not this skill. This skill spikes *new* ideas; it does not root-cause existing failures.
-- Turning an accepted idea into a requirements/contract document (behavior, authorization, data semantics, acceptance criteria) → use `task-spec`. `task-spec` explicitly forbids running code; this skill exists specifically to run code.
-- Reasoning through an architecture or implementation plan without executing anything → use `architect` or `detailed-plan`. Those produce plans and documents; this skill produces a script and real numbers.
+- Turning an accepted idea into a requirements/contract document (behavior, authorization, data semantics, acceptance criteria) → use `/spec`. `/spec` explicitly forbids running code; this skill exists specifically to run code.
+- Reasoning through an architecture decision without executing anything → use `architect`. That produces a proposal document; this skill produces a script and real numbers.
 
 When a spike here produces a clear verdict, the natural next step is usually one of those three — this skill says so explicitly in its final report (see Phase 3), but it never invokes them itself.
 
@@ -39,8 +39,8 @@ No subagents are dispatched in this phase. The lead does this work directly.
    - **Hypothesis** — a falsifiable claim, never a vague topic. ("Approach X parses malformed records with fewer than 2% failures across N runs" — not "test record parsing.")
    - **Success bar** — numeric when it can be inferred from the idea or prior art; otherwise a stated qualitative default, named explicitly as a default.
    - **Data source** — the spike fixture configured at `[spike] fixture` in `.agents/config.toml` (no bundled default: the config must name one for anything touching project data) for anything touching project content, or "no external project data needed" for a pure-computation idea. If the idea needs real data and no fixture is configured, that is a framing question for the user.
-   - **Candidate count** — name the candidate approaches if 2 or more distinct approaches are already implied by the discussion; otherwise "one approach in view." This skill never *generates* candidate approaches — ideation is owned upstream by `task-spec-risk-analyst` (in the `task-spec` skill); a spike only counts and routes approaches already supplied.
-   - **Baseline inclusion** — if the idea is framed as an improvement over something that already exists (shipped production behavior, or a prior spike), add the current/existing behavior to the scenario set as its own case, or run it as an implicit baseline candidate. This makes the Phase 3 comparison table show whether the new candidate actually beats what already exists, not just whether it works in isolation. When a baseline is included, its own multi-trial agreement measure (item 11) is the regression reference carried forward: whoever later adopts the winner must not regress against the baseline's agreement interval, not a single baseline run. That no-regression-on-adoption gate is promotion-time work (detailed-plan/TDD), not the spike's job.
+   - **Candidate count** — name the candidate approaches if 2 or more distinct approaches are already implied by the discussion; otherwise "one approach in view." This skill never *generates* candidate approaches — ideation is owned upstream by `spec-risk-analyst` (in the `spec` skill); a spike only counts and routes approaches already supplied.
+   - **Baseline inclusion** — if the idea is framed as an improvement over something that already exists (shipped production behavior, or a prior spike), add the current/existing behavior to the scenario set as its own case, or run it as an implicit baseline candidate. This makes the Phase 3 comparison table show whether the new candidate actually beats what already exists, not just whether it works in isolation. When a baseline is included, its own multi-trial agreement measure (item 11) is the regression reference carried forward: whoever later adopts the winner must not regress against the baseline's agreement interval, not a single baseline run. That no-regression-on-adoption gate is promotion-time work (`/implement`'s own TDD loop), not the spike's job.
    - **Live-call budget** — name the actual model or model-chain identifier each candidate will call (the project's named chain, or a literal model string) rather than just "production" or "lightweight," and state the rough live-call count the full battery implies (scenario count × candidate count), so cost is visible before anything is dispatched. No fixed numeric threshold — this is visibility, never a gate.
 4. Confirm the framing with exactly **one** `AskUserQuestion` call: header `Spike framing`, options *Proceed as framed (recommended)* / *Adjust hypothesis or scope* / *Adjust success bar* / free text. Put the recommended option first, per this repo's standing `AskUserQuestion` convention.
 5. Ask **at most two more** targeted questions, and only for a dimension that is still genuinely unresolved after step 4 (e.g. the success bar truly cannot be inferred, or candidate scope is still ambiguous). Ceiling: **3 `AskUserQuestion` calls total for Phase 0**, typical case: **1**.
@@ -51,19 +51,19 @@ No subagents are dispatched in this phase. The lead does this work directly.
 Dispatch `technical-spike-scenario-scout` (`.agents/skills/technical-spike/agents/scenario-scout.md`) concurrently, in a single message. This specialist, and `technical-spike-candidate-runner` in Phase 2, are expected to be registered in this repository. If either is unavailable, state that once — it signals a registration gap, not an expected state — then continue with a built-in read-only Explore subagent or a focused substitute using the same brief. Do not abandon the workflow because a custom agent is missing.
 
 - **2 instances by default.** A 3rd is added only when prior art is plausibly relevant to this spike (cap: 3 — tighter than the repo-wide concurrency cap N (`.agents/config.toml`, `[worktrees] max_concurrent`), because this workflow's scope is narrower; Phase 2's own cap of 4 is likewise inside it).
-- This directly reuses the `BehaviorScenarioScout` multiplicity pattern already established in `.agents/workflows/detailed-plan.md`: one instance per scenario-space sub-domain, never a single agent guessing at every kind of case at once.
+- This applies the same multiplicity principle this repo already relies on for scenario discovery: one instance per scenario-space sub-domain, never a single agent guessing at every kind of case at once.
 - Assign each instance exactly one sub-domain, never overlapping:
   1. Representative/happy-path real-data conditions.
   2. Boundary/edge/adversarial cases.
   3. *(Conditional, 3rd instance only)* Prior art — mining `verify/*.py` docstrings (and any project design docs your brief names) for what this idea already touches.
 - Every instance is strictly read-only: it finds cases, it proposes nothing, it writes nothing.
 
-Reconcile the returned scenarios into one light table — not `task-spec`'s 7-column ledger, this stays small:
+Reconcile the returned scenarios into one light table — not `spec`'s 7-column ledger, this stays small:
 
 | ID | Case | Why it matters | Evidence |
 |---|---|---|---|
 
-Dedup and merge by evidence. The lead curates this table itself: never average across instances, never simply take the loudest or longest report — the same Lead Synthesis Gate principle `.agents/workflows/detailed-plan.md` already applies: never manufacture artificial distinctions any more than that file lets you manufacture artificial parallel groups. When reconciling, bound the combined table by **t-way coverage (t≥2 floor, higher t where a feature's risk warrants it)** rather than the cartesian product — this is where the full scenario space is visible, so this is where the operative coverage bound is applied, not inside any single scout.
+Dedup and merge by evidence. The lead curates this table itself: never average across instances, never simply take the loudest or longest report, and never manufacture artificial distinctions any more than you would manufacture artificial parallelism to justify running more scouts than the evidence needs. When reconciling, bound the combined table by **t-way coverage (t≥2 floor, higher t where a feature's risk warrants it)** rather than the cartesian product — this is where the full scenario space is visible, so this is where the operative coverage bound is applied, not inside any single scout.
 
 Surface this reconciled table — every scenario ID, its case, and its expected `PASS` signal — to the user as exactly **one lightweight, instantly-waveable confirmation** before Phase 2 (default on). It is NOT a blocking gate: a waved-through table proceeds straight to Phase 2 with no back-and-forth; it exists only so per-scenario pass criteria are seen before execution, not just in the final report. A `PASS` criterion shown here MUST be the exact one later reported against — never silently reinterpret it after the user waves it through. The one substantive exception still applies: if a scout surfaced something that makes the confirmed success bar unmeasurable as stated, resolve that in the same confirmation rather than reinterpreting the bar.
 
@@ -71,7 +71,7 @@ Surface this reconciled table — every scenario ID, its case, and its expected 
 
 **Candidate-count rule** (concrete, not a matter of judgment call each time):
 
-- **1 confirmed approach** → dispatch exactly one `technical-spike-candidate-runner` (`.agents/skills/technical-spike/agents/candidate-runner.md`) directly. Do not frame this as "parallel" — this is the explicit "never manufacture artificial alternatives just to force parallelism" case, the same principle `.agents/workflows/detailed-plan.md` states for parallel task groups.
+- **1 confirmed approach** → dispatch exactly one `technical-spike-candidate-runner` (`.agents/skills/technical-spike/agents/candidate-runner.md`) directly. Do not frame this as "parallel" — this is the explicit "never manufacture artificial alternatives just to force parallelism" case.
 - **2-4 credible approaches** → dispatch one `technical-spike-candidate-runner` per approach, concurrently, in a single message.
 - **More than 4** → stop and ask one more question to narrow the candidate set first, rather than dispatching an oversized panel.
 
@@ -176,7 +176,7 @@ The final report contains, in order:
 
 **The suggested next step is advisory only.** This skill never auto-invokes another skill and never writes to `docs/decision-notes/` itself.
 
-- Consequential decision + clear winner → suggest `deliberation` (to produce a tracked ADR citing the winning script as evidence) and/or `task-spec`/`architect`.
+- Consequential decision + clear winner → suggest `deliberation` (to produce a tracked ADR citing the winning script as evidence) and/or `spec`/`architect`.
 - Small decision + clear winner → suggest going straight to implementation.
 - No winner, or ambiguous/split → suggest narrowing the scope and re-spiking, or note that the honest ambiguity itself may be worth a `deliberation` entry.
 
@@ -189,7 +189,7 @@ Written: <YYYY-MM-DD>
 
 That syntax is fixed, because `.agents/scripts/spec_staleness.py` parses `Derived-from-commit:` to anchor every later freshness check. Write to a 20,000-character target and never trim, thin, or drop a real finding to reach it, because that number is a writing budget and never a ceiling on what the record may carry.
 
-The brief persists next to the scripts it references, continuing this repo's existing paper-trail culture, fully git-ignored, never deleted. Every candidate script stays owned by the candidate-runner that wrote it (single-writer rule per artifact, mirroring `task-spec`'s single-writer rule for its specification document).
+The brief persists next to the scripts it references, continuing this repo's existing paper-trail culture, fully git-ignored, never deleted. Every candidate script stays owned by the candidate-runner that wrote it (single-writer rule per artifact, mirroring `spec`'s single-writer rule for its specification document).
 
 ## 8. No cleanup, ever
 

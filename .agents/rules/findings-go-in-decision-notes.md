@@ -1,14 +1,17 @@
-# A Noticed-But-Unfixed Finding Goes In A Decision Note
+---
+trigger: glob
+globs: "**/docs/decision-notes/**"
+paths:
+  - "**/docs/decision-notes/**"
+---
 
-Recorded 2026-08-21 at the user's direction, after a 115-task run scattered
-findings across code comments and a run-state file with no single place to read
-them.
+# A Noticed-But-Unfixed Finding Goes In A Decision Note
 
 ## The rule
 
 **A problem you notice and do not fix is recorded in a decision note under
 `docs/decision-notes/`, and nowhere else.** Never in a code comment or
-docstring, a plan, a run-state record under `docs/runs/`, a commit message,
+docstring, a plan, a run-state record, a commit message,
 or a chat summary only the current session can see.
 
 ## What counts
@@ -43,36 +46,53 @@ not ask for, and loses it when the plan finishes.
 
 ## How to write it
 
-Follow `.agents/workflows/deliberation.md`'s note format. One note may hold many
-findings — a register per subject beats a note per finding. Each entry states:
+Each finding is its own note, `docs/decision-notes/carried/<note-id>.md`:
+front matter naming its `kind` (`defect`, or a `decision` awaiting the owner)
+and the files it lives in, then a `# title` and these parts:
 
 - **What is wrong**, actionable by a reader without your context.
 - **Where** — file and line, or the contract or requirement it belongs to.
 - **Severity** — what breaks, and whether today or only after some future change.
 - **Why it was not fixed here** — scope, cost, or a decision that is not yours.
-- **Who could own it** — a named task, a future one, or nobody yet.
+- **Who picks it up** — the next `/implement` run, or the next `/spec`,
+  whose work changes a file in the same folder
+  (`.agents/skills/implement/references/finding-admission.md` §5).
+
+Write and delete notes only through the ledger's command,
+`python3 .agents/scripts/carried_findings.py add|remove`, which renders the
+format above; list the notes near a set of files with its `near` command.
+*Standalone degradation: upstream enforces this with
+`scripts/carried_findings.py`; this repo has no such script yet — write and
+delete the note files directly in the format above and grep
+`docs/decision-notes/` to list them.*
 
 State it as measured, not suspected. A finding that says "unverified" is worth
-more than one that overstates.
+more than one that overstates. Whoever fixes or refuses it deletes its note.
 
 ## Consent
 
 Writing under `docs/decision-notes/` needs the user's approval, exactly as
 `.agents/workflows/deliberation.md` requires. Ask with `AskUserQuestion` and
-wait for a clear yes.
+wait for a clear yes. An empty or auto-resolved answer is not that yes
+(`.agents/rules/consent-empty-answer.md`).
 
 If approval is not available in the moment, **say the finding in your reply to
 the user** and keep it out of the code. A finding stated in chat and lost beats
 one buried in a comment and mistaken for coverage.
 
-When a parallel-subagent-driven-development run executes under `--dont-defer`,
-the invoking command's flags authorize one decision-note register for the run's
-refused-and-reported findings, written at run end: no separate per-note consent
-ask is needed, because the flags themselves authorize that single register
-write. The register is an ordinary note under `docs/decision-notes/`, formatted
-as above — the flags pay for that one write and nothing beyond it.
+A `/implement` run's invocation authorizes its own ledger writes: one note per
+finding the run or its review loop carried, and the deletion of each
+picked-up note it fixed or refused. A `/spec` invocation likewise authorizes
+one note per real finding its research surfaced outside what the spec takes
+on, and the deletion of each picked-up note its research proves already fixed
+or not real. No separate per-note consent ask is needed for those — the
+invocation pays for exactly them and nothing beyond.
 
-The project's own gap/tradeoff doc, if it keeps one, is a separate, narrower
-gate — see
+`.agents/open-gaps.md` is a separate, narrower gate — see
 `.agents/rules/memory-consent.md`. It carries a finding the project has decided
-to live with; the register here is where one starts.
+to live with; the ledger here is where one starts.
+
+## Background
+
+When this rule was recorded, and why a comment, a plan, or a run-state file is the wrong place:
+`.agents/references/rule-background/findings-go-in-decision-notes.md`.

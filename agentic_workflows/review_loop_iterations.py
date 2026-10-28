@@ -1,75 +1,98 @@
-"""Mechanical enforcement of `code-review-fix-loop`'s iteration cap.
+"""Mechanical enforcement of `code-review-fix-loop`'s one-round cap.
 
-The skill has carried `--max-iterations` (default 5) and states plainly that
-a run stopping on the cap has NOT earned the "clean" claim. Measured over
-seven days in its origin repo, the cap did not hold: 64 iterations across
-6 sessions, a mean of 10.7, four sessions past 5, and only three of six
-reaching a clean exit.
+The skill once carried `--max-iterations` (default 5) and stated plainly
+that a run stopping on the cap has NOT earned the "clean" claim. Measured
+over seven days in its origin repo, the cap did not hold: 64 iterations
+across 6 sessions, a mean of 10.7, four sessions past 5, and only three of
+six reaching a clean exit. The owner lowered the default to 3 on 2026-09-26,
+and on 2026-10-08 to a single review round: the loop reviews once, fixes,
+checks, and carries whatever is left instead of reviewing again.
 
 Prose in a markdown file is not enforcement. Of the hook events available,
 only `PreToolUse` can refuse a call -- `SubagentStart` is context-only by
 contract and cannot decline a spawn. So the cap is applied where the
 dispatch itself happens.
 
-This module owns the decision and holds no I/O, so the rule is testable
-without a filesystem. The `limit_review_loop_iterations` hook reads and
-writes the ledger around it.
+`decide_dispatch` and `decide_fixer_redispatch` are pure, so the rules are
+testable without a filesystem. The `limit_review_loop_iterations` hook reads
+and writes the ledger around them with `load_ledger` and `store_ledger`.
+
+A run is one invocation of the skill, and the count resets only when the
+skill says so. Nothing in the dispatch payload marks an invocation boundary,
+and elapsed time cannot stand in for one: a fix phase was measured on
+2026-10-03 at about 72 minutes between two rounds of one run, so any idle
+window either hands a long run a fresh budget or refuses a genuine second
+invocation. The skill's Step 1 therefore runs
+`python3 -m agentic_workflows.review_loop_iterations clear` (`main` below),
+which forgets the session's ledger so its next `code-reviewer` dispatch
+counts as round 1.
 
 The same ledger also carries the fixer redispatch cap for the review-fix
-phase: at most two fresh fixers per review-fix batch per loop iteration,
-never reset by the idle gap. There the enforcement seam is the
-orchestrator's redispatch decision, not a hook.
+phase: at most two fresh fixers per review-fix batch per run. There the
+enforcement seam is the orchestrator's redispatch decision, not a hook.
 
 Known limits, stated rather than discovered later:
 
-- A session may invoke the loop more than once, and nothing in the dispatch
-  payload marks a run boundary. An idle gap is the only available signal, so
-  a genuine second run started inside `RUN_IDLE_RESET` is refused, and a
-  single run that stalls past it silently gets a fresh budget.
+- An invocation that skips Step 1's clear keeps its session's count and is
+  refused its round, because nothing else resets it. The clear names the
+  session by `CLAUDE_CODE_SESSION_ID`, the id Claude Code also hands the
+  hook as `session_id`; a host that exports no such variable cannot run it.
+- The clear is itself a way past the cap. The skill confines it to Step 1,
+  and the denial below names no remedy so a refusal is not read as an
+  invitation to clear and dispatch again.
 - Counting one agent type is evadable: a coordinator that stopped
   dispatching the marker while continuing other dimensions would not be
   counted. Counting rewrites of the diff snapshot would be exact, but that
   file is written through a shell redirect no file-write matcher observes.
-- This bounds iteration COUNT. It does not make the loop converge, and
-  `root-cause-before-guardrails` applies: if each round of fixes introduces
-  fresh findings, the structural inability to reach a confirming clean pass
-  is the real defect and this only bounds its cost.
+- This bounds the round COUNT to one. Findings the single round leaves
+  unfixed are carried as ledger notes rather than chased by a second review,
+  so a run never claims a confirming clean pass it did not perform.
 """
 
 from __future__ import annotations
 
 import datetime
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agentic_workflows.file_io import write_text_atomic
+from agentic_workflows.git_checkout_resolution import main_checkout_root
 
-# `code-review-fix-loop`'s own documented default. One dispatch of the
-# always-on first dimension marks one loop iteration.
-MAX_ITERATIONS = 5
+# One review round per run: lowered from 5 to 3 by the owner on 2026-09-26,
+# then to 1 on 2026-10-08. One dispatch of the always-on first dimension
+# marks one round, so a second `code-reviewer` dispatch inside one run is
+# refused.
+MAX_ITERATIONS = 1
 
 ITERATION_MARKER_AGENT = "code-reviewer"
 
-# Consecutive iterations of one run follow each other in minutes; a second
-# invocation of the skill follows a human turn. Twenty minutes separates
-# those two populations without being so long that an ordinary follow-up run
-# is caught by it.
-RUN_IDLE_RESET = datetime.timedelta(minutes=20)
+# Every session's ledger, relative to the main checkout. The hook runs from
+# the main checkout's copy, while the skill's clear command may run from any
+# worktree and finds the main checkout itself, so both name the file from
+# here and a clear can never land in a different file than the one the hook
+# counts in.
+LEDGER_FILE = Path("logs/review_loop_iterations.json")
+
+# The variable Claude Code exports to a session's shell with the id it also
+# hands the hook as `session_id`: the key the hook's ledger entry lives
+# under.
+SESSION_ID_ENV = "CLAUDE_CODE_SESSION_ID"
 
 # A BLOCKED review-fix batch is re-dispatched as a fresh fixer, but a third
-# BLOCKED escalates to the human or defers the batch's remaining findings to
-# the next iteration -- a fourth fixer is never dispatched.
+# BLOCKED escalates to the human or carries the batch's remaining findings
+# as ledger notes -- a fourth fixer is never dispatched.
 MAX_FIXER_REDISPATCHES = 2
 
 _DENIAL = (
-    f"code-review-fix-loop has already run {MAX_ITERATIONS} iterations in this "
-    f"session (its own --max-iterations default). Stop looping now and write "
-    f"the Report. This run has NOT earned the 'clean' claim -- the confirming "
-    f"full pass never ran, so say so explicitly and list the findings still "
-    f"outstanding. Do not dispatch further review dimensions for this run."
+    f"code-review-fix-loop runs {MAX_ITERATIONS} review round per run, and this "
+    f"run has already dispatched it. Do not dispatch another review round. "
+    f"Write the Report now: list every finding still outstanding and carry "
+    f"each one as a ledger note. Never call the change 'clean' beyond what "
+    f"the one round and the final checks actually showed."
 )
 
 
@@ -82,26 +105,25 @@ def _require_aware(value: datetime.datetime, name: str) -> datetime.datetime:
 
 @dataclass(frozen=True)
 class ReviewLoopLedger:
-    """How many iterations this session has run, and when the last one was.
+    """How many rounds this session has run, and when the last one was.
 
-    `last_dispatch_at` exists only to detect a run boundary; it is advanced
-    by the marker agent alone, so an unrelated later dispatch cannot hold a
-    spent run open forever. It is typed aware so a tampered naive timestamp
-    is rejected at load by the usual `ValueError` path instead of crashing
-    the idle-gap subtraction mid-decision; corrupt ledger degrades loudly,
-    not silently.
+    `last_dispatch_at` is an audit stamp for whoever reads the ledger file:
+    the marker agent alone advances it, and no decision reads it, so elapsed
+    time never changes a count. It is typed aware so a tampered naive
+    timestamp is rejected at load by the usual `ValueError` path; corrupt
+    ledger degrades loudly, not silently.
     """
 
     iterations: int
     last_dispatch_at: datetime.datetime
-    # Fresh-fixer redispatches per review-fix batch within the current loop
-    # iteration. Keys are the string form of the integer `FixBatch.batch_id`
+    # Fresh-fixer redispatches per review-fix batch within the current run.
+    # Keys are the string form of the integer `FixBatch.batch_id`
     # -- JSON object keys must be strings -- and the validator below rejects
     # any key that is not that exact form, so no hand-edited second spelling
     # of one batch can load and grant it a second budget. Counts are
     # non-negative: a negative value fails validation at load rather than
-    # granting extra budget. Cleared only by a genuine iteration advance --
-    # never by the idle reset, so a stalled run cannot regain the budget.
+    # granting extra budget. They go with the ledger when the skill's clear
+    # starts a fresh run.
     fixer_redispatches: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -183,34 +205,34 @@ def decide_dispatch(
     """Allow or refuse one agent dispatch, and return the ledger to store.
 
     Everything that is not the iteration marker passes through untouched:
-    each loop iteration dispatches several dimensions, and counting them all
+    each round dispatches several dimensions, and counting them all
     would divide the budget by however many happened to fire.
+
+    `now` only stamps the ledger: however long ago the previous round was,
+    the count carries on. Only `clear_session_ledger` starts a fresh run.
     """
     _require_aware(now, "now")
     if agent_type != ITERATION_MARKER_AGENT:
         keep = ledger or ReviewLoopLedger(iterations=0, last_dispatch_at=now)
         return DispatchDecision(allowed=True, ledger=keep)
 
-    if ledger is None or now - ledger.last_dispatch_at >= RUN_IDLE_RESET:
+    if ledger is None:
+        # A session's first round, or the first after the skill cleared its
+        # ledger. With one round per run a fresh ledger is the only place a
+        # fresh redispatch budget comes from: batch ids restart at 1 in every
+        # run, so carrying the counts would charge a later run for an
+        # earlier run's blocked batches.
         return DispatchDecision(
             allowed=True,
-            # The idle reset starts a fresh run but deliberately carries the
-            # redispatch counts: only a genuine iteration advance below may
-            # clear them, or a stalled run would regain redispatch budget.
-            ledger=ReviewLoopLedger(
-                iterations=1,
-                last_dispatch_at=now,
-                fixer_redispatches=ledger.fixer_redispatches if ledger else {},
-            ),
+            ledger=ReviewLoopLedger(iterations=1, last_dispatch_at=now),
         )
 
     if ledger.iterations >= MAX_ITERATIONS:
         # Deliberately does NOT advance the count: a retried dispatch would
-        # otherwise report a runaway iteration number that never ran.
+        # otherwise report a runaway round number that never ran.
         return DispatchDecision(allowed=False, ledger=ledger, reason=_DENIAL)
 
-    # A genuine iteration advance also starts a fresh per-batch redispatch
-    # budget: `fixer_redispatches` is deliberately not carried.
+    # Reached only from a ledger a non-marker dispatch opened (0 rounds).
     return DispatchDecision(
         allowed=True,
         ledger=ReviewLoopLedger(iterations=ledger.iterations + 1, last_dispatch_at=now),
@@ -223,9 +245,9 @@ def decide_fixer_redispatch(
 ) -> DispatchDecision:
     """Allow or refuse one fresh fixer on a BLOCKED review-fix batch.
 
-    At most `MAX_FIXER_REDISPATCHES` per batch per iteration; a third BLOCKED
-    escalates to the human or defers the batch's remaining findings to the
-    next iteration's finding list instead. Mirrors `decide_dispatch`: a
+    At most `MAX_FIXER_REDISPATCHES` per batch per round; a third BLOCKED
+    escalates to the human or carries the batch's remaining findings as
+    ledger notes instead. Mirrors `decide_dispatch`: a
     refusal does not advance the count, and the returned ledger is the
     caller's to persist around the redispatch.
 
@@ -243,15 +265,15 @@ def decide_fixer_redispatch(
             ledger=ledger,
             reason=(
                 f"batch {batch_id} has already had {MAX_FIXER_REDISPATCHES} "
-                f"fresh-fixer redispatches this iteration. Do not dispatch a "
-                f"fourth fixer: escalate the blocker to the human, or defer "
-                f"the batch's remaining findings to the next iteration's "
-                f"finding list."
+                f"fresh-fixer redispatches this round. Do not dispatch a "
+                f"fourth fixer: escalate the blocker to the human, or carry "
+                f"the batch's remaining findings as ledger notes."
             ),
         )
     return DispatchDecision(
         allowed=True,
-        # Iteration and idle-clock state belong to the marker agent alone.
+        # The round count and its audit stamp belong to the marker agent
+        # alone.
         ledger=ReviewLoopLedger(
             iterations=ledger.iterations,
             last_dispatch_at=ledger.last_dispatch_at,
@@ -330,6 +352,11 @@ def load_ledger(path: Path, session_id: str) -> ReviewLoopLedger | None:
     return _read_file(path).sessions.get(session_id)
 
 
+def ledger_path_in(checkout_root: Path) -> Path:
+    """The ledger file under a main checkout: the one place its location is composed."""
+    return checkout_root / LEDGER_FILE
+
+
 def store_ledger(path: Path, session_id: str, ledger: ReviewLoopLedger) -> None:
     """Record this session's ledger, preserving every other session's.
 
@@ -340,3 +367,55 @@ def store_ledger(path: Path, session_id: str, ledger: ReviewLoopLedger) -> None:
     merged = _read_file(path).sessions.copy()
     merged[session_id] = ledger
     write_text_atomic(path, json.dumps(_LedgerFile(sessions=merged).to_dict()))
+
+
+def clear_session_ledger(path: Path, session_id: str) -> bool:
+    """Forget this session's ledger, so its next marker dispatch is round 1.
+
+    Every other session's ledger stays: sessions never share a budget, and one
+    session starting a run must not hand another a fresh allowance. A session
+    with no ledger leaves the file untouched and answers ``False``, so the
+    caller can say that nothing was cleared rather than report a clear.
+    """
+    remaining = _read_file(path).sessions.copy()
+    if remaining.pop(session_id, None) is None:
+        return False
+    write_text_atomic(path, json.dumps(_LedgerFile(sessions=remaining).to_dict()))
+    return True
+
+
+def main(argv: list[str]) -> int:
+    """The skill's Step 1 command: `clear` resets this session's round count.
+
+    Exits 2, naming the reason on stderr, when it cannot tell whose ledger to
+    clear or where the ledgers live. It never guesses a session, so it never
+    clears another session's count. A session with no entry is not a failure --
+    a first invocation has none -- so it exits 0, but says which session and
+    which file it looked in instead of reporting a clear.
+    """
+    if argv != ["clear"]:
+        sys.stderr.write(
+            "usage: python3 -m agentic_workflows.review_loop_iterations clear\n"
+        )
+        return 2
+    session_id = os.environ.get(SESSION_ID_ENV)
+    if not session_id:
+        sys.stderr.write(f"{SESSION_ID_ENV} is not set; no session ledger to clear\n")
+        return 2
+    root = main_checkout_root(Path.cwd())
+    if root is None:
+        sys.stderr.write("no git checkout found from here; ledger file not located\n")
+        return 2
+    path = ledger_path_in(root)
+    if clear_session_ledger(path, session_id):
+        sys.stdout.write(f"review-loop round count cleared for session {session_id}\n")
+    else:
+        sys.stdout.write(
+            f"no review-loop ledger entry for session {session_id} in "
+            f"{path.as_posix()}; nothing was reset\n"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

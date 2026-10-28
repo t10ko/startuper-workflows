@@ -1,5 +1,6 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: "When an agent keeps working through an approved plan without checking in, and the only reasons to stop."
 ---
 
 # When to keep going without checking in

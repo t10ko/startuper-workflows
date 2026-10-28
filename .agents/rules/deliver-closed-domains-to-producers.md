@@ -25,7 +25,8 @@ every closed-set field takes exactly one, and whichever runs, delivered set
 and legal set derive from one owner:
 
 - **`static-schema-enum`** — fixed at class-definition time: type the field
-  `Literal[...]` or a `StrEnum`. `to_llm_schema` emits `enum`, the
+  `Literal[...]` or a `StrEnum`. The project's schema-serialization boundary
+  emits `enum`, the
   prompt-building stage renders that schema into the prompt, and Pydantic's own
   rejection message names
   every permitted value inside the existing retry. One edit buys delivery,
@@ -76,9 +77,8 @@ Before adding or reviewing any LLM-produced field, answer three questions:
 3. **What happens on violation?** Silent degradation is the worst outcome and
    the hardest to see; state the consequence explicitly.
 
-## Against the neighbouring rules
-
-`root-cause-before-guardrails.md` explains why the fix is delivery rather than
-a better error message: the check is not the bug. `no-unjustified-fallbacks.md`
-covers the swallowing half — a fallback that hides a contract violation reports
-nothing and ships something wrong.
+The sweep behind this rule found ten enforced-but-undelivered fields across
+~245 model-facing surfaces; upstream records the full evidence in a decision
+note this repo does not carry. How this rule sits
+beside its neighbours:
+`.agents/references/rule-background/deliver-closed-domains-to-producers.md`.

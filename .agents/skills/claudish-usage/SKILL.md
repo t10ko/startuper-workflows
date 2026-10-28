@@ -1,6 +1,6 @@
 ---
 name: claudish-usage
-description: CRITICAL - Guide for using Claudish CLI ONLY through sub-agents to run Claude Code with any AI model (OpenRouter, Gemini, OpenAI, local models). NEVER run Claudish directly in main context unless user explicitly requests it. Use when user mentions external AI models, Claudish, OpenRouter, Gemini, OpenAI, Ollama, or alternative models. Includes mandatory sub-agent delegation patterns, agent selection guide, file-based instructions, and strict rules to prevent context window pollution.
+description: CRITICAL - Guide for using Claudish CLI ONLY through sub-agents to run Claude Code with any AI model (OpenRouter, Gemini, OpenAI, local models). NEVER run Claudish directly in main context unless user explicitly requests it. Use when user mentions Claudish, OpenRouter, Gemini, OpenAI, Ollama, or alternative models; includes the delegation patterns and rules that prevent context window pollution.
 ---
 
 # Claudish Usage Skill
@@ -284,7 +284,6 @@ git diff | claudish --stdin --model openai/gpt-5.3-codex "Review these changes"
 | `z-ai/glm-4.7` | Z.AI | Balanced performance |
 | `google/gemini-3-pro-preview` | Google | 1M context window |
 | `moonshotai/kimi-k2-thinking` | MoonShot | Extended thinking |
-| `deepseek/deepseek-v3.2` | DeepSeek | Code specialist |
 | `qwen/qwen3-vl-235b-a22b-thinking` | Alibaba | Vision + reasoning |
 
 **Direct API Options (lower latency):**
@@ -902,7 +901,7 @@ await Task({
 claudish --models
 
 # Search for specific models
-claudish --models deepseek
+claudish --models gemini
 
 # Force update now
 claudish --models --force-update

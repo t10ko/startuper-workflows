@@ -1,0 +1,1 @@
+../../.agents/rules/test-speed-and-warnings.md

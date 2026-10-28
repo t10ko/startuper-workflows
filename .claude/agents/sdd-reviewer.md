@@ -1,1 +1,0 @@
-../../.agents/specialists/sdd-reviewer.md

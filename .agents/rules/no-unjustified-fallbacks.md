@@ -19,6 +19,9 @@ stated reason**. Write it only when you can name the concrete condition that
 reaches it and say why continuing is better than failing. If you cannot name
 that condition, do not write the fallback — let the code fail.
 
+Old project data is never such a reason: migrate it instead
+(`migrate-projects-never-shim.md`).
+
 This is not a ban on fallbacks. It is a ban on fallbacks that exist because
 they were easier than establishing what the contract actually is.
 
@@ -58,8 +61,8 @@ swallows, or compatibility branch, answer all three:
 
 If all three have real answers, write the fallback and record the reasoning
 in a comment or a spec decision. If any one does not, fail fast instead —
-which is `AGENTS.md`'s existing "Fail fast on bad input" rule, applied to the
-absence of input rather than to bad input.
+the fail-fast principle, applied to the absence of input rather than to bad
+input.
 
 ## Consistency check
 
@@ -95,5 +98,10 @@ is a defect upstream and the run should say so.
 - `.agents/rules/architectural-reliability.md` — "Can any failure be
   eliminated by construction?" A required input that is always present by
   construction needs no fallback.
-- `AGENTS.md` §1 MVP Contracts — "No backward compatibility, shims, or
-  dual-paths. Fail fast on bad input."
+- The fail-fast stance: no backward compatibility, shims, or dual-paths —
+  fail on absent input just as on bad input.
+
+## Background
+
+Why this matters here, the case that triggered the rule, and its neighbouring
+rules: `.agents/references/rule-background/no-unjustified-fallbacks.md`.

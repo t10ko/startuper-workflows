@@ -1,3 +1,13 @@
+---
+trigger: glob
+globs: "**/.agents/skills/implement/**,**/.agents/skills/spec/**,**/.agents/skills/code-review-fix-loop/**,**/.claude/agents/**"
+paths:
+  - "**/.agents/skills/implement/**"
+  - "**/.agents/skills/spec/**"
+  - "**/.agents/skills/code-review-fix-loop/**"
+  - "**/.claude/agents/**"
+---
+
 # Sizing Agent Work
 
 Recorded 2026-09-11 at the user's direction, after measuring 53,622 real turns:
@@ -5,17 +15,17 @@ Recorded 2026-09-11 at the user's direction, after measuring 53,622 real turns:
 and the read-to-write ratio was 415:1. A turn is billed the full depth of its
 context, so context depth — not dispatch count — is what work costs.
 
-## 1. Route by the dominant work kind, per group — not per plan
+## 1. Route by the dominant work kind, per task — not per run
 
-`detailed-plan`'s `WORKFLOW_DOCS` profile is all-or-nothing: any production `.py`
-file disqualifies a plan from it. That test mis-routed a change that was 71%
-prompt and workflow text into `ARCHITECTURE`, the heaviest route, on the strength
-of two source files totalling 10,571 bytes.
+A profile check used to route an entire plan's thinking tier all-or-nothing:
+any production `.py` file disqualified the light-weight route. That check
+mis-routed a change that was 71% prompt and workflow text into the heaviest
+tier, on the strength of two source files totalling 10,571 bytes.
 
-**A plan states one profile; each of its groups states its own work kind.** A
-group whose `Files` are prompt, workflow, agent-definition, or documentation text
-runs at the standard thinking tier with no `ultrathink`, whatever the plan's profile
-is. Only a group changing executable behavior inherits the plan's tier.
+**A run states no single tier; each task's brief states its own work kind.**
+A brief whose `Files` are prompt, workflow, agent-definition, or
+documentation text tells its builder to skip `ultrathink`. Only a brief for
+executable-behavior work asks for it.
 
 ## 2. A file move is a shell command, never a model rewriting text
 
@@ -35,85 +45,132 @@ git show HEAD:"$F" | wc -c            # must equal the parts, plus only new poin
 A task whose work is relocation states the commands in the plan. A plan that asks
 an implementer to "move text verbatim" without them is authoring a retyping job.
 
-## 3. Cut tasks along file ownership, and merge only what cannot be verified apart
+## 3. Cut few, big tasks along file ownership — a script checks the cut
 
-Revised 2026-09-22 at the user's direction. This section used to size a task by
-**turns of real work** — merge under ~13, split at or above. That number was
-never usable: a planner cannot observe a turn count at the moment it has to
-decide, and the measurement proves nobody ever did. Across one run's 52
-subagents the mean agent ran **448 turns**, 34× the threshold, with nothing
-noticing, because there was nothing to notice with. A rule that can only be
-evaluated after the work it was supposed to shape is not a rule.
+Revised 2026-10-14 at the user's direction ("we need to make sure the tasks
+are big"), replacing the 800–1,200-line band of 2026-10-08. That band priced
+only a builder's start-up; a bigger task also pays once for everything every
+task otherwise pays again (3.2). The band also failed as prose: runs were cut
+into 9–15 tasks, most of them small.
 
-What a planner *can* observe is what the plan already records: which files each
-piece of work changes, and which contracts it consumes and produces. Those
-fields decide both questions below.
+So the cut is checked by a script, not by reading this file:
+`implement_run.py plan-check` reads the
+task table and fails a plan that breaks any rule below, and a builder's code
+packet is written only for a plan that passes (`implement_run.py packet`). The
+size floor, the side-task ceiling, the start-up cost, and the slot-use
+threshold are constants in upstream's `src/utils/implement_run/plan_check.py`;
+the check's report prints them, and this file restates none of them. The slot
+count is N, owned by `.agents/config.toml`.
+*Standalone degradation: upstream enforces this with `implement_run.py`
+(`plan-check`, `packet`); this repo has no such script yet, so the run lead
+performs the check directly against the rules below, and sizes from the
+measured table in 3.2 until the repo's own runs re-measure it.*
 
 ### 3.1 One file, one owning task
 
 **When several requirements all need the same file changed, that file's change
 is one task, and every other task consumes its result rather than editing it
-too.** This is the whole of the splitting procedure, and it is what keeps a
-plan parallel.
+too.** The check fails two tasks whose `Owns` overlap.
 
-A file declared by many tasks is the plan's critical path, because
-`.agents/scripts/parallel_plan_grouping.py` puts colliding tasks in one group and a
-group's tasks run one at a time in one checkout. Measured on one real plan:
-six files
-were declared from two or three groups each, and one shared client module
-alone chained groups 1, 2 and 5 into a
-serial run. `python3 .agents/scripts/plan_merge_candidates.py <plan>` names every
-such file and the tasks that own it; run it before finalizing the Execution
-Queue, and treat each line as a question about how the work was cut.
+A file many tasks would change — a shared contract, a renamed symbol, a moved
+file — goes into the run's one `contracts` task: small, first, and depending on
+nothing, so every build task can wait on it alone. Work that needs another
+build task's result is not a second task: it joins that task. Waiting chains
+between build tasks are what left 43% of the visual-repair run's slot time
+idle with no task ready.
 
-**Answer that question by moving the work, not by fusing the tasks.** Fusing is
-what produces a task nobody can review and one agent cannot finish: thirty
-requirements that each touch one settings file become one thirty-part task.
-Give the file a single owning task, let the rest depend on it, and both the
-monster and the serial chain disappear together.
+One dispatched implementer executes exactly one task and then returns. It
+never carries a second. Restated here because the rule was already lost once
+— silently dropped when its former home was rebuilt into reference modules
+without carrying it forward, and the worst single implementer's turns
+doubled, 545 to 1,077, before anything caught it.
 
-### 3.2 Merge only what cannot be verified apart
+### 3.2 Every build task is big
 
-**Two pieces of work are one task when neither can be shown to work without the
-other, and for no other reason.** The clearest case is a failing test and the
-change that turns it green — split across two tasks, the first commits a red
-suite. The plan template already forces that pair.
+What a bigger task pays once, measured 2026-10-14 over the October runs:
 
-**Do not merge to save rediscovery.** That was the old threshold's reasoning
-and the repo already solved it another way: consecutive implementers in a group
-share `group-<group-slug>-notes.md`, where each one appends the fixture, helper,
-import and layout decisions it made, and the next one reads it before starting.
-A second task in the same group therefore begins informed *and* shallow, which
-is the combination a merged task can never have.
+| Paid once per task | Measured |
+|---|---|
+| Start-up before the first edit | $1.55 per builder, 23% of a builder's cost |
+| Shared reading | 33–39% of builders' first-time reading was a file another builder of the same run had read; one file was read by 11 builders |
+| Lead overhead | 14 briefs came to 160K characters of lead-written text in one run |
+| Quota burn | runs of 42–54 builders peaked at $251–545 per usage window, runs of 12–24 at $90–136 (older model and larger window as well) |
 
-- **Same file, different tasks is normal.** Grouping already puts them in one
-  worktree, one at a time, so nothing collides.
-- **One edit repeated across many files is one task** — a paragraph appended to
-  twenty agent definitions, six near-identical prompt files. Its context is one
-  decision applied N times, and N agents would each rebuild that decision.
-- **File count still decides nothing.** A one-line edit across eight files is
-  one task; a single-file contract rewrite may be three.
+The task kinds, and what the check holds each to:
 
-### 3.3 Judge a split by its longest serial chain, never by its task count
+- **`build`** — the work. Every one forecasts at least the size floor; a
+  whole spec forecast under the floor is one build task.
+- **`contracts`** — at most one: depends on nothing, at most the side-task
+  ceiling. Build tasks may wait on it and on nothing else.
+- **`wiring`** — at most one: the small last step that connects the build
+  tasks' results, at most the side-task ceiling.
+- **`merge`** — a main-sync conflict task, cut after the build; unchecked.
 
-More tasks spread across more groups finish sooner; more tasks inside one group
-do not. Before finalizing, ask which group holds the most tasks and which file
-put them there — that pair is the plan's wall-clock floor, and it is the only
-size worth optimizing. A plan with twice the tasks and half the chain is
-strictly better, and the task count alone would have called it worse.
+How to reach the floor:
 
-`python3 .agents/scripts/plan_merge_candidates.py <plan>` prints both numbers
-before anything else, so this is measured rather than eyeballed: the heaviest
-chain of dependent groups weighted by the tasks each holds, and the widest
-group with its share of the total. Neither number has a threshold and neither
-sets the exit code — a threshold is what §3 just retired, and inventing a new
-one here would repeat it. They are the two sizes to look at and argue about.
+- **Join by shared reading first** — a task joins the one whose files it
+  reads (the longest shared folder path), so the reading is paid once.
+- **Then join unrelated leaf work** — two small tasks with nothing in common
+  still cost less together than apart: one start-up, one brief, one merge.
+- **Group 1–3 specs into one cut** only after the implement skill's "Grouping checks" pass.
+- **Deleted lines count.** `Owns` marks a removed file `(delete)`; the check
+  counts its lines from disk and fails a forecast below them. Visual-repair's
+  last two tasks were forecast at 1,700 and 1,000 lines, landed 7,584 and
+  9,146, mostly deletions, and ran alone for 245 minutes.
+- **Forecast from counts.** The check's report prints how many lines each
+  task's owned files hold today; forecast from that, `wc -l`, and `rg -c`,
+  never by reading whole files. File count still decides nothing: rank
+  correlation with cost is 0.72 for forecast lines against 0.54 for file
+  count.
+- **A failing test and the change that turns it green are one task.**
+- One edit repeated across many files is one task, its lines counted once.
+
+When enough runs exist, re-measure the floor from the `Lines` column's
+forecast → actual pairs rather than argue it.
+
+### 3.3 Fill every slot with build tasks of even size
+
+- **Enough tasks:** a plan has at least as many build tasks as the smaller of
+  N and its total build forecast divided by the floor, so a run big enough to
+  fill every slot does.
+- **Even tasks:** the check simulates the build phase — each task's forecast
+  plus the start-up cost, longest first onto the emptiest slot — and fails a
+  plan whose slots would sit idle beyond the threshold, such as one long task
+  beside two short ones.
+- **Split the tail by file:** when the simulation fails, move whole files from
+  the longest task to the shortest until it passes; when it cannot, cut fewer
+  tasks.
+- **The order follows:** `contracts` merges first, then every build task
+  starts at once, then `wiring`. More build tasks than N are fine only when
+  the simulation passes — even waves, never a short tail.
+
+### 3.5 Review fix batches keep the 800–1,200 band
+
+The review loop's fix batches are not build tasks and keep the band of
+2026-10-08 until the review loop is revisited: `partition_findings`
+(`agentic_workflows/review_fix_partition.py`) groups the findings into
+file-disjoint batches, and upstream sizes each batch into the band by calling
+it with `min_lines=800` and `max_lines=1200`; a batch under 800 joins its
+nearest folder neighbour.
+*Standalone degradation: this repo's `partition_findings` takes no line-band
+arguments yet, so the lead applies the band when sequencing the fix batches.*
+The band came from 300 builders measured against the lines their own commits
+changed — a fixed start-up of about 1.6 units plus about 6 units per 1,000
+changed lines, so the start-up alone equals about 265 lines of work:
+
+| Changed lines | Builders | Cost per 100 lines |
+|---|---|---|
+| up to 150 | 148 | 2.0 – 6.1 |
+| 151–500 | 100 | 0.95 – 1.43 |
+| 501–800 | 20 | 0.83 |
+| 801–1,200 | 14 | 0.68 |
+| 1,201–2,000 | 11 | 0.89, the worst quarter twice the median |
 
 ### 3.4 Each task states how it is finished
 
 A task is dispatchable only when it carries its own finish line, in one of
 exactly two shapes: **a runnable check** written out as a command, failing now
-and passing when the work is done; or **a closed list** enumerated in the plan
+and passing when the work is done; or **a closed list** drawn from the spec
 that cannot grow once dispatched. Work that is neither is an investigation —
 it reports findings and changes nothing.
 
@@ -125,14 +182,14 @@ while they worked.
 
 ## 4. A dispatch round trip is capped
 
-Measured: each agent dispatch left 4,140 tokens permanently in the orchestrator's
+Measured: each agent dispatch left 4,140 tokens permanently in the coordinator's
 context — the brief sent out plus the report coming back — against Anthropic's
 published guidance of 1,000–2,000 tokens for a returned summary, and against this
-repo's own five-line card. Together those round trips were 31.5% of everything
+repo's own six-line card. Together those round trips were 31.5% of everything
 filling a long session.
 
-- **A brief goes out by path.** Write it to the plan workspace and send the path.
-- **A report comes back as the five-line card and nothing else.** Detail goes to
-  the group notes file on disk.
+- **A brief goes out by path.** Write it to the task's brief file and send the path.
+- **A report comes back as the six-line card and nothing else.** Detail goes to
+  the notes file on disk.
 - **Neither cap ever shrinks the reading.** They bound what re-enters the
-  orchestrator, never what the subagent inspects.
+  coordinator, never what the subagent inspects.

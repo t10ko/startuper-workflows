@@ -37,15 +37,15 @@ READ_ONLY_AGENT_TYPES = frozenset(
         "dimension-reviewer",
         "incident-debugger",
         "plan-scout",
-        "sdd-reviewer",
+        "web-researcher",
     }
 )
 
-# Every `task-spec-*` agent is read-only by its own frontmatter description.
-# The trailing separator is load-bearing: a bare `task-spec` prefix would
+# Every `spec-*` agent is read-only by its own frontmatter description.
+# The trailing separator is load-bearing: a bare `spec` prefix would
 # also capture any future unrelated agent whose name merely starts with
 # those letters.
-READ_ONLY_AGENT_PREFIXES = ("task-spec-",)
+READ_ONLY_AGENT_PREFIXES = ("spec-",)
 
 # Deliberately states no call count. A number here would re-impose by
 # suggestion the cap that measurement removed -- a dispatched agent cannot

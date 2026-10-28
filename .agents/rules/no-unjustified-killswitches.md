@@ -1,6 +1,11 @@
-# No Unjustified Killswitches or Feature Flags
+---
+trigger: glob
+globs: "**/.agents/config.toml"
+paths:
+  - "**/.agents/config.toml"
+---
 
-Recorded 2026-09-09 at the user's explicit request, after removing a speculative feature flag that guarded active core behavior without an operational deployment requirement.
+# No Unjustified Killswitches or Feature Flags
 
 ## The rule
 
@@ -10,18 +15,21 @@ This is not a ban on feature flags. It is a ban on speculative flags and defensi
 
 ## Why, in the project's own terms
 
-This codebase follows strict MVP contracts (AGENTS.md §1: "No backward compatibility, shims, or dual-paths. Replace contracts immediately across producers, consumers, and tests in the exact same diff. Fail fast on bad input.").
+This codebase follows strict MVP contracts: no backward compatibility, shims,
+or dual-paths; replace contracts immediately across producers, consumers, and
+tests in the exact same diff; fail fast on bad input.
 
 Speculative killswitches and flags introduce significant hidden costs:
 - **Dead dual-paths**: Every toggle creates two branching execution paths across the application and tests. The disabled path is either completely untested or tests mock/dead behavior that will never run in production.
 - **Contract dilution**: Wrapping a required invariant or core pipeline stage in a toggle obscures what the system's actual contract is, encouraging callers and tests to bypass errors rather than resolving them.
-- **Configuration rot**: Toggles accumulate in the project's configuration files and config modules, bloating configuration, increasing cognitive parse time (>15s rule), and leaving obsolete flags long after the feature is stable.
+- **Configuration rot**: Toggles accumulate in the project's configuration files and config modules, bloating configuration, increasing cognitive parse time, and leaving obsolete flags long after the feature is stable.
 
 Default behavior must run directly and unconditionally. If a new architectural feature or mechanical gate is accepted, it replaces the old contract outright.
 
 ## How to apply
 
-Before introducing a feature flag or killswitch in the project's configuration, answer all three:
+Before introducing a feature flag or killswitch in the project's
+configuration (`.agents/config.toml` here), answer all three:
 
 1. **What concrete operational condition requires disabling or toggling this feature at runtime?** Name it. "In case something breaks" or "for safety during rollout" is not sufficient in an MVP codebase unless an actual gradual rollout infrastructure or multi-tenant deployment exists to leverage it.
 2. **Who or what will toggle the flag, and how?** If no operator, automated canary, or environment distinction ever sets it to anything other than its default, the toggle is dead code.
@@ -31,6 +39,12 @@ If all three have concrete operational answers, declare the setting in the proje
 
 ## Related rules
 
-- `AGENTS.md` §1 MVP Contracts — "No backward compatibility, shims, or dual-paths. Fail fast on bad input."
+- The fail-fast stance: no backward compatibility, shims, or dual-paths —
+  replace a contract outright rather than gating it.
 - `.agents/rules/no-unjustified-fallbacks.md` — a fallback must not substitute for establishing what the contract actually is.
 - `.agents/rules/architectural-reliability.md` — Prefer simplicity; minimize states and transitions; eliminate failure by construction.
+
+## Background
+
+When this rule was recorded, what speculative flags cost here, and its neighbouring rules:
+`.agents/references/rule-background/no-unjustified-killswitches.md`.

@@ -1,5 +1,8 @@
 ---
-trigger: always_on
+trigger: glob
+globs: "**/.agents/specialists/**"
+paths:
+  - "**/.agents/specialists/**"
 ---
 
 # Which Model Every Subagent Gets
@@ -10,10 +13,10 @@ table, escalation ladder, or agent definition may state, raise, lower, or
 override a model choice. If another file appears to, that file is wrong and is
 fixed by deleting its copy and linking here — never by reconciling the two.
 
-Recorded 2026-09-12 at the user's direction, after measurement showed 93% of
-implementer subagent turns ran on the deepest tier, costing roughly a quarter
-of a week's usage limit, because a plan's per-group tier table was permitted to
-raise the implementer above the model its own definition pinned.
+Recorded 2026-09-12 at the user's direction, after measurement showed most
+implementer subagent turns ran on the deepest tier because a plan's per-group
+tier table was permitted to raise the implementer above the model its own
+definition pinned.
 
 ## The rule, in tiers
 
@@ -47,9 +50,18 @@ a review, a plan, a scenario set, a diagnosis — written to its own notes file
 and to nothing else. Scouts, analysts, critics, reviewers, debuggers, and
 `Explore` agents are investigation roles.
 
-**4. The agent definition's `model:` field is the whole mechanism.** A dispatch
-passes no `model` argument for an implementation role, ever. For an
-investigation role, a dispatch may pass the deeper model only under rule 3.
+**4. The agent definition's `model:` field is the whole mechanism** (on ZCode,
+its `zcode-model:` field). A dispatch passes no `model` argument for an
+implementation role, ever. For an investigation role, a dispatch may pass the
+deeper model only under rule 3. A role with no definition here (Claude Code's
+own general-purpose helper) and a definition with no `model:` line run on the
+session's default subagent model. Claude Code's built-in `Explore` ignores
+that setting, so `.agents/specialists/explore.md` replaces it under the same
+name. *Standalone degradation: upstream carries rule 3's default in
+`CLAUDE_CODE_SUBAGENT_MODEL` in `.claude/settings.json` and generates the
+ZCode roster (`.zcode/agents/`) with `scripts/generate_zcode_roster.py`;
+this repo sets neither yet, so the tier is stated in the definition or the
+dispatch itself.*
 
 ## Why an implementer never needs the deepest tier
 
@@ -79,10 +91,7 @@ Before writing anything that assigns, suggests, or implies a model:
    a second owner gets created. Name harness model ids in agent definitions
    only, never in plans, briefs, or dispatch text.
 
-## Against the neighbouring rules
+## Background
 
-`.agents/rules/single-source-of-truth.md` is why this file is the sole owner:
-a model choice stated in a plan and again in an agent definition is two
-writable stores of one value, and the drift between them is silent until a
-usage bill shows it. `AGENTS.md` §14 is why the repair is collapsing to one
-owner rather than keeping the copies in step.
+When and why this rule was recorded, and how it sits beside its neighbouring rules:
+`.agents/references/rule-background/model-assignment.md`.

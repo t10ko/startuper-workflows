@@ -331,14 +331,20 @@ def _branch_reachable_head(worktree: Path) -> HeadProbe | str:
 
 def _commit_uncommitted_work(worktree: Path, message: str) -> str | None:
     """Stage and commit the worktree's uncommitted work to its own branch.
-    Returns None on success or a failure note naming what went wrong."""
+    Returns None on success or a failure note naming what went wrong.
+
+    --no-verify: this durability commit routinely lands intentionally-red TDD
+    suites, which a repo's pre-commit pytest gate can never accept; green
+    landing stays enforced by the run's merge quick checks
+    (`.agents/skills/implement/references/build-loop.md`) and the landing
+    verify, not by this commit."""
     staged = _git(worktree, "add", "-A")
     if staged.returncode != 0:
         return (
             f"cannot stage uncommitted work in {worktree.as_posix()}: "
             f"{staged.stderr.strip()}"
         )
-    committed = _git(worktree, "commit", "-m", message)
+    committed = _git(worktree, "commit", "--no-verify", "-m", message)
     if committed.returncode != 0:
         return (
             f"cannot commit uncommitted work in {worktree.as_posix()}: "

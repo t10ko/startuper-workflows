@@ -1,17 +1,17 @@
-# One Value, One Owner
+---
+trigger: glob
+globs: "agentic_workflows/**"
+paths:
+  - "agentic_workflows/**"
+---
 
-Recorded 2026-08-11 at the user's direction, after a review found one semantic
-value in two writable stores.
+# One Value, One Owner
 
 ## The rule
 
 **A value with one meaning has exactly one owner.** Every other place that needs
 it reads from that owner or derives from it. Two writable stores of one meaning
 is a defect the moment it is written — not once they actually diverge.
-
-Drift is silent by construction: both copies are individually valid, so nothing
-inspecting either alone can catch it, and the failure surfaces far from its
-cause, in whatever computed from the stale one.
 
 ## Violations
 
@@ -23,7 +23,10 @@ cause, in whatever computed from the stale one.
 
 Not a violation: a **projection** — derived, written in one direction from one
 owner, never independently written. If a reader must reason about which
-location is fresher, it is not a projection.
+location is fresher, it is not a projection. A projection is never stored
+inside a record that carries its own revision, version or freshness check —
+writing it moves that record's revision, so it is a copy; compute it on read
+instead.
 
 ## How to apply
 
@@ -39,9 +42,7 @@ Before adding any field or attribute carrying a value the system already holds:
 When many call sites read the value, prefer one accessor over each site reaching
 into the owner independently.
 
-## Against the neighbouring rules
+## Background
 
-`architectural-reliability.md` §4/§6 ask a design to define its own source of
-truth — satisfiable while still adding a second store for a value that already
-had an owner elsewhere. `AGENTS.md` §14 is why duplication is repaired by
-collapsing to one owner: synchronizing copies is the shim it prohibits.
+When this rule was recorded, why drift is silent, and how it sits beside its neighbouring rules:
+`.agents/references/rule-background/single-source-of-truth.md`.

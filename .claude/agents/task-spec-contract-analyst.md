@@ -1,1 +1,0 @@
-../../.agents/skills/task-spec/agents/contract-analyst.md

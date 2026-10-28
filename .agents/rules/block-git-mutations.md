@@ -1,5 +1,6 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: "The git commands the repo's guard blocks, and where each is allowed; read before running a destructive or repository-state git command."
 ---
 
 # Block Git Mutations
@@ -23,7 +24,7 @@ with the file-writing tool and run that file instead of embedding it inline.
 ## Agent-owned worktrees: a third relaxation tier
 
 <!-- BEGIN GENERATED: git-state-scope -->
-<!-- Rendered from agentic_workflows/git_state_scope.py by scripts/render_git_state_scope_block.py; regenerate with `python3 scripts/render_git_state_scope_block.py --apply` — never hand-edit this block. tests/unit/test_git_state_scope_block.py fails on any drift from the declaration. -->
+<!-- Rendered from agentic_workflows/git_state_scope.py — never hand-edit this block. tests/unit/test_git_state_scope.py fails on any drift from the declaration. *Standalone degradation: upstream regenerates this block with scripts/render_git_state_scope_block.py; this repo has no renderer, so update the declaration and this block together.* -->
 
 What each `git` subcommand touches, declared once in code. The classification
 covers subcommands only — never flags or operand shapes — and a subcommand with
@@ -219,8 +220,8 @@ their own bullets below.
   `git worktree remove --force`/`-f`
   - Exceptions: `git add -f` and `git rebase -f`/`--force-rebase` stay allowed.
   - `git branch -D` is additionally allowed when every branch-name operand
-    starts with `sdd/` or `plan/` — the two prefixes the parallel-SDD
-    workflow owns — regardless of where the command runs from. A mixed
+    starts with `sdd/` or `plan/` — the two prefixes the build workflow
+    owns — regardless of where the command runs from. A mixed
     invocation naming even one non-`sdd/`/`plan/` branch is still blocked.
   - `git worktree remove --force`/`-f` is additionally allowed when its
     `<path>` operand resolves to an agent-owned worktree (parent exactly
@@ -560,7 +561,11 @@ out of this "allowed by default" list rather than into it.
 
 This block is enforced by a real `PreToolUse` hook
 (`.agents/hooks/block_git_mutations.py`), not just a norm — it hard-blocks
-matching `Bash` calls before they execute. Any unattended iteration loop run
+matching `Bash` calls before they execute. Scope of that mechanical block,
+stated once for every hook-guarded rule: in Claude Code always; ZCode
+sessions in this repo run no hooks (the repo wires them only in
+`.claude/settings.json`), and dispatched subagents and workflow agents are
+unguarded in both hosts' child runtimes. Any unattended iteration loop run
 in this repo — a Ralph-Loop-style runner when that plugin is installed (a
 live or crashed loop leaves its state file at `.claude/ralph-loop.local.md`;
 treat that file as an evidence source about the loop, and skip it when it

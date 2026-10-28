@@ -1,8 +1,8 @@
 """The deep code review runs once, at the very end, over the whole combined diff.
 
-Two different activities were both called "review": a cheap per-group acceptance
-gate against criteria the plan already wrote down, and `code-review-fix-loop`,
-which re-reads the entire diff. The collision made "one per group" and "only once
+Two different activities were both called "review": the findings the build
+holds while tasks run, and `code-review-fix-loop`, which re-reads the entire
+diff once at landing. The collision made "held as they appear" and "only once
 at the end" both look true. These tests pin the separation and the single run.
 """
 
@@ -11,14 +11,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 LOOP_SKILL = REPO / ".agents/skills/code-review-fix-loop/SKILL.md"
-LANDING = (
-    REPO
-    / ".agents/skills/parallel-subagent-driven-development/references/landing-and-pr.md"
-)
-DISPATCH = (
-    REPO
-    / ".agents/skills/parallel-subagent-driven-development/references/dispatch-and-briefs.md"
-)
+LANDING = REPO / ".agents/skills/implement/references/landing-and-pr.md"
+BUILD_LOOP = REPO / ".agents/skills/implement/references/build-loop.md"
+IMPLEMENT_STEPS = sorted(
+    str(path)
+    for path in (REPO / ".agents/skills/implement").rglob("*.md")
+    if path.name != "landing-and-pr.md"
+) + [str(LOOP_SKILL.relative_to(REPO))]
 
 
 def _single_line(path: Path) -> str:
@@ -48,31 +47,32 @@ def test_skill_body_forbids_every_partial_run() -> None:
 def test_landing_owns_when_the_loop_runs() -> None:
     body = _single_line(LANDING)
 
-    assert "the only `code-review-fix-loop` run of the entire workflow" in body
-    assert "this file is the single owner of when it runs" in body
-    assert "Every earlier step is forbidden from dispatching it" in body
+    assert "Invoke the `code-review-fix-loop` skill once" in body
+    assert "It runs one review round — never a second" in body
 
 
-def test_dispatch_separates_the_acceptance_gate_from_the_code_review() -> None:
-    body = _single_line(DISPATCH)
+def test_build_holds_findings_instead_of_reviewing() -> None:
+    body = _single_line(BUILD_LOOP)
 
-    assert 'Two different things are called "review"' in body
-    assert "It is not a code review." in body
-    assert (
-        "Nothing in Step 2 may dispatch `code-review-fix-loop`, for any reason." in body
-    )
+    assert "The build fixes nothing that was only noticed." in body
+    assert "held for the review's one fix wave" in body
+    assert "never one task or one fixer per finding" in body
 
 
 def test_no_step_before_landing_dispatches_the_loop() -> None:
     """A prohibition may name the dispatch; an instruction to perform it may not."""
     negations = ("never", "not", "nothing", "no ", "forbidden", "only")
-    offending = [
-        sentence
-        for sentence in _single_line(DISPATCH).split(". ")
-        if "dispatch `code-review-fix-loop`" in sentence
-        and not any(word in sentence.lower() for word in negations)
-    ]
+    offending = []
+    for relpath in IMPLEMENT_STEPS:
+        text = _single_line(REPO / relpath)
+        offending.extend(
+            f"{relpath}: {sentence}"
+            for sentence in text.split(". ")
+            if "code-review-fix-loop" in sentence
+            and "Invoke" in sentence
+            and not any(word in sentence.lower() for word in negations)
+        )
 
     assert offending == [], (
-        f"dispatch-and-briefs.md instructs a loop dispatch: {offending}"
+        f"a pre-landing step instructs a loop dispatch: {offending}"
     )

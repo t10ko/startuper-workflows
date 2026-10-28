@@ -74,6 +74,5 @@ actionable, preventable, and fundamental — not a fixed number of iterations.
 5. **Stop at the decision — do not implement a fix**
    - The finding is the root cause, evidence, and a recommended direction per
      item. This workflow does not edit production code.
-   - If you want to act on the finding, hand off to
-     `.agents/workflows/detailed-plan.md`, exactly as `deliberation.md`'s own
-     transition step already does.
+   - If you want to act on the finding, hand off to `/spec`, exactly as
+     `deliberation.md`'s own transition step already does.

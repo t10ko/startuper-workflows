@@ -9,7 +9,7 @@ argument-hint: "[all|rules|skills|workflows|settings|hooks|projections]"
 
 Read-only audit of this repo's agent context infrastructure. Produces a structured report grouped by layer, then lets the user pick what to fix via `AskUserQuestion` — nothing is edited until they confirm.
 
-**Why this exists.** This repo's agent context is unusually layered: canonical sources live in `.agents/` and are symlinked into `.claude/` (and, where a consumer uses Codex, `.codex/`); ZCode reads the `.zcode/commands` symlink; several files (`tdd-guide.md`, `security-reviewer.md`) are dispatched by *name* from `detailed-plan.md`; and a consumer project may carry a dedicated test suite (`tests/unit/test_*_projection.py`, `test_agents_inventory_sync.py`, `test_parallel_agent_workflow_policy.py`) that hard-asserts exact phrases inside specific files. That combination makes silent drift expensive: a file can look redundant in isolation but be load-bearing for a routing reference or a test. This skill exists to catch that before deleting or rewriting anything.
+**Why this exists.** This repo's agent context is unusually layered: canonical sources live in `.agents/` and are symlinked into `.claude/` (and, where a consumer uses Codex, `.codex/`); ZCode reads the `.zcode/commands` symlink; several files (`tdd-guide.md`, `security-reviewer.md`) are dispatched by *name* from other workflow and skill files; and a consumer project may carry a dedicated test suite (`tests/unit/test_*_projection.py`, `test_agents_inventory_sync.py`, `test_parallel_agent_workflow_policy.py`) that hard-asserts exact phrases inside specific files. That combination makes silent drift expensive: a file can look redundant in isolation but be load-bearing for a routing reference or a test. This skill exists to catch that before deleting or rewriting anything.
 
 ## Step 0 — Detect the layout
 
@@ -34,7 +34,7 @@ rg -l "\.agents/(workflows|skills|rules)/" tests/unit/
 cat .claude/settings.json
 ```
 
-Never delete or rewrite a file under `.agents/` without first grepping the full repo (not just `.agents/`) for its path and its bare name — a hit in `detailed-plan.md` or a `tests/unit/test_*.py` file means it's structurally wired, not just documentation.
+Never delete or rewrite a file under `.agents/` without first searching the full repo (not just `.agents/`) with rg for its path and its bare name — a hit in another workflow or skill file, or in a `tests/unit/test_*.py` file, means it's structurally wired, not just documentation.
 
 ## Step 2 — Recency + stack-fit signals
 
@@ -51,7 +51,7 @@ For every skill/workflow file, check its examples/commands against the *actual* 
 
 **Skills (`.agents/skills/*/SKILL.md`)** — `name`+`description` frontmatter present. Description carries real trigger phrases. Check `origin:` frontmatter — `origin: ECC` or similar marks vendored-pack content; verify it wasn't adapted (stack mismatch is the tell). Check for duplication against `.agents/rules/auto-skills.md`'s inline sections — a skill whose full content is already inline in an always-on rule provides no additional invocation surface and is a deletion candidate.
 
-**Workflows (`.agents/workflows/*.md`)** — every file referenced from `.agents/AGENTS.md`'s agent table must exist (test-enforced, where the suite includes an inventory-sync test). Every file referenced *by name* from another workflow (e.g. `detailed-plan.md` calling out `tdd-guide`) is structurally load-bearing — fix content in place, don't delete.
+**Workflows (`.agents/workflows/*.md`)** — every file referenced from `.agents/AGENTS.md`'s agent table must exist (test-enforced, where the suite includes an inventory-sync test). Every file referenced *by name* from another workflow (e.g. one workflow calling out `tdd-guide`) is structurally load-bearing — fix content in place, don't delete.
 
 **Projections (`.claude/agents`, `.claude/commands`, `.claude/skills`, `.claude/rules`, `.zcode/commands`, `.codex/*` where present)** — confirm symlinks resolve (`readlink`), and confirm any projection-validation test's expectations match what's actually on disk.
 
@@ -78,7 +78,7 @@ Cap at 5 high / 8 med / 10 low per layer; state `0 high` explicitly when true. A
 
 | Signal | Severity |
 |---|---|
-| A referenced path (hook command, symlink target, workflow file dispatched by name, e.g. from `detailed-plan.md`) does not exist on disk | high |
+| A referenced path (hook command, symlink target, workflow file dispatched by name) does not exist on disk | high |
 | A `tests/unit/test_*.py` tripwire (Step 1) asserts a path or exact phrase that no longer matches the file's actual content | high |
 | A rule's `rg` pattern or path glob matches zero files, with no replacement rule covering the same risk | med |
 | An example/command in a skill or workflow uses a stack the repo doesn't have (`npm test`, `Jest`, `Supabase`, `Playwright`, etc.) | med |
@@ -92,10 +92,10 @@ Use `AskUserQuestion` with `multiSelect: true`. Map each finding/initiative to a
 
 ## Step 6 — Apply
 
-Apply only what was selected. For any deletion of a file with references found in Step 1, re-run the grep after the edit to confirm zero stragglers — the antipattern this skill exists to prevent is "fixed one instance, left another" (see `.agents/rules/python-antipatterns.md` Rule 28). If test files assert on the deleted/changed content, update them in the same pass — never leave the test suite red.
+Apply only what was selected. For any deletion of a file with references found in Step 1, re-run rg after the edit to confirm zero stragglers — the antipattern this skill exists to prevent is "fixed one instance, left another" (see `.agents/rules/python-antipatterns.md` Rule 28). If test files assert on the deleted/changed content, update them in the same pass — never leave the test suite red.
 
 ## Constraints
 
 - Read-only through Step 4. No edits before the user's Step 5 selection.
-- Never assume a file is dead because it looks generic — grep the whole repo and the test suite first (Step 1 is mandatory, not optional).
+- Never assume a file is dead because it looks generic — search with rg across the repo and the test suite first (Step 1 is mandatory, not optional).
 - Report only layers that exist in this repo; don't invent a `.claude-plugin/` section, this isn't a plugin repo.

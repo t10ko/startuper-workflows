@@ -53,14 +53,21 @@ Deliberation notes are not plans. Keep them short, direct, and decision-first.
 Target 300-900 words. A note represents one deliberation session or one tightly
 related decision family. The whole note body must be a single list of decision
 items: `D1`, `D2`, `D3`, and so on. Do not create global Evidence, Diagram,
-Options, Cleanup, or Open sections outside the list. Do not merge a new decision
-into an older item; append a separate decision item.
+Options, Cleanup, or Open sections outside the list.
+
+**New decisions override all contradictions (append-only rule is obsolete):**
+ANY new decision added to the document that contradicts ANYTHING that was already
+written in the doc overrides all contradictions. Any new rule added to a deliberation
+doc must override the previously contradicting decisions. The append-only rule is
+obsolete: when a new decision or rule is added, it governs, and all previously
+contradicting decisions, rules, or text are superseded and overridden.
 
 Every deliberation note must:
 
 - use the strict format below
 - contain a `## Decisions` section
 - keep each fixed decision as a separate numbered item
+- clearly state that new decisions override all prior contradicting decisions or rules (the append-only rule is obsolete)
 - put evidence, diagram, options, critical-thinking summary, cleanup, and open
   items inside each decision item
 - include at least one Mermaid diagram inside the list
@@ -68,7 +75,7 @@ Every deliberation note must:
 - separate evidence from assumptions
 - name the owner boundary or source of truth
 - list rejected options and why
-- list cleanup work for contradictions
+- list cleanup work for contradictions, explicitly naming every prior decision or rule overridden by a new decision
 - state guardrails needed before implementation is trusted
 
 ## Workflow Steps
@@ -97,8 +104,11 @@ Every deliberation note must:
    - Name the owner boundary.
    - Name the source of truth.
    - Explain why this direction is simpler and more reliable than alternatives.
-   - If a new conclusion appears during review, add a new numbered decision
-     item instead of editing it into an existing item.
+   - If a new conclusion, decision, or rule appears, add a new numbered decision item.
+     ANY new decision added to the document that contradicts ANYTHING that was
+     already written in the doc overrides all contradictions.
+   - The append-only rule is obsolete: any new rule added to a deliberation doc
+     must override the previously contradicting decisions.
    - If confidence is not high, stop at a provisional decision and list the next
      evidence probe.
 
@@ -116,12 +126,18 @@ Every deliberation note must:
 6. **Self-review the note**
    - Check for contradictions, vague language, missing evidence, missing diagram,
      and missing guardrails.
+   - Verify that whenever decisions conflict, the newer decision explicitly overrides
+     all older contradictions (the append-only rule is obsolete; new decisions govern).
    - Check that rejected alternatives are real options, not strawmen.
-   - Check that cleanup work removes old contradictory contracts where possible.
+   - Check that cleanup work explicitly records all prior contradicting decisions, rules,
+     or contracts that are overridden and rendered obsolete by new decisions.
    - Cut plan-like detail. The note must record the decision, not all future work.
 
 7. **Transition**
-   - If user wants implementation, move to `.agents/workflows/detailed-plan.md`.
+   - To implement an accepted note, run `/spec <note-path>` to turn it into
+     an approved specification, then `/implement <spec-path>` to build it.
+   - For work with no accepted note, run `/spec` directly; it asks about
+     everything since no items are already settled.
    - If the decision touches whole-scope, one-unit-at-a-time processing, also
      use `.agents/workflows/architect.md` to preserve that architecture.
 
@@ -164,7 +180,7 @@ related_workflows:
 
   - **Options:** chosen option and rejected options, with short reasons.
   - **Critical-thinking summary:** checked assumption, main risk, guardrail, remaining uncertainty.
-  - **Cleanup:** contradictions to remove or downgrade.
+  - **Cleanup:** prior contradicting decisions, rules, or contracts overridden and rendered obsolete by this decision, plus contradictions to remove or downgrade.
   - **Open:** unknown that could change this item, or `none`.
 
 - **D2 - Clear Decision Title**

@@ -1,1 +1,0 @@
-../../.agents/rules/response-contract.md

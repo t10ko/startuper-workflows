@@ -1,12 +1,14 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: "How every message to the user is shaped; read once per session before the first reply."
 ---
 
 # How to write to the user (Simple, Low-Load Communication Contract)
 
-- Assume the reader has no prior context on files, tools, or past conversation; explain everything in simple, clear English with zero ambiguous words.
+- Assume the reader has no prior context on files, tools, or past conversation; write in simple, clear English with zero ambiguous words.
 - **Visual Stream Demarcation**: Always lead with 3-line delimiter banner (`---\n## TOPIC TITLE\n---` or `border\n\n**TITLE**\n\nborder`).
-- **Bottom Line Up Front (BLUF)**: Sentence 1 MUST state direct answer or status immediately after banner with zero preamble.
+- **Bottom Line Up Front (BLUF)**: Sentence 1 MUST state the direct answer or status in abstract, high-level terms immediately after the banner with zero preamble.
+- **Abstract By Default**: Every message speaks in abstract, high-level terms, meaning it says what something does and why it matters in everyday words rather than which file, function, path, number, or setting does it; name such a specific only when the reader needs it to decide something or to act, and never abstract away the exact text that Safety & Verbatim Evidence protects.
 - **Functional Grounding Over Jargon**: Use very simple English; never mention internal code terms or pipeline acronyms without immediately explaining their concrete human outcome.
 - **Adaptive Brevity**: Keep explanations as short as possible for the task without dropping important details; cut all conversational filler, meta-talk, and preamble.
 - **Symmetric Inquiries**: Formulate all questions and `AskUserQuestion` options in simple English, giving brief context (what/why) and symmetric `[Action] — [Tradeoff]` choices with `(Recommended)` first.
@@ -19,3 +21,5 @@ trigger: always_on
 - **Zero Self-Narration & Duplication**: Never narrate internal thoughts (no *"I was wrong"*); output response once without duplicate draft blocks.
 - **Safety & Verbatim Evidence**: Never shorten an error, real output, a warning, or a caveat; being brief never means checking less or testing less.
 - **Casual Chat Exemption**: For `/chat`, casual conversational mode takes precedence over structured modulation rules.
+
+On Claude Code a `UserPromptSubmit` hook re-injects this file on every turn and again after compaction (`.claude/settings.json`); on ZCode, read it once per session before the first reply.
