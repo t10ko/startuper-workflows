@@ -14,31 +14,9 @@ import json
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+from agentic_workflows.claude_projection import CLAUDE_RULES_EXCLUDED
 
-# The single owner of the rules-projection exclusion set. Each excluded file
-# stays in .agents/rules/ (consumers of the tree may read it directly) but is
-# deliberately not projected into .claude/rules/ for ambient auto-load, for
-# one of these reasons:
-#   - block-git-mutations.md: a prohibition a live PreToolUse hook enforces
-#     whether or not any agent ever reads it.
-#   - auto-skills.md: its essential lines live in AGENTS.md, which cites the
-#     file to read when a section applies.
-#   - consent-empty-answer.md, execution-continuity.md,
-#     host-app-detection.md: consent and continuity gates cite these files by
-#     path at the moment they apply; an ambient copy adds nothing.
-#   - response-contract.md: a UserPromptSubmit hook in .claude/settings.json
-#     re-injects it on every turn, so ambient auto-load would double-load it.
-#   - README.md: a table of contents, not a rule.
-CLAUDE_RULES_EXCLUDED = {
-    "auto-skills.md",
-    "block-git-mutations.md",
-    "consent-empty-answer.md",
-    "execution-continuity.md",
-    "host-app-detection.md",
-    "README.md",
-    "response-contract.md",
-}
+ROOT = Path(__file__).resolve().parents[2]
 
 #: The env key that sets how deep a session's context grows before Claude Code
 #: compacts it. `.claude/settings.json` is its single owner -- nothing here

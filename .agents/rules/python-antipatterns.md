@@ -27,7 +27,7 @@ Use `dict` and `list` for structural hints (`Callable`, `Awaitable`, `Iterable` 
 Keep `Path` and strong types until the system edge, `path.as_posix()` only at conversion boundaries, and fix producers to return `Path` consistently.
 
 ## 3.1 Project Asset Path Relativity
-Project asset paths are relative `Path` values rooted at `project_folder` (the only absolute path) wherever stored, passed, or exposed; resolve to absolute only at the filesystem IO boundary, and model an absolute import source as its own field.
+Project asset paths are relative `Path` values rooted at the project root (the only absolute path) wherever stored, passed, or exposed; resolve to absolute only at the filesystem IO boundary, and model an absolute import source as its own field.
 
 ## 4. Loose Type Placeholders (Rule 11, 12)
 Define structure at the first parsing boundary, preferring Pydantic `BaseModel` over `TypedDict`. `JSONValue` is valid only at raw deserialization before shape validation, never in logic (4.1); replacing `JSONDict` with `dict[str, object]` is always a regression (4.2); an LLM tool schema enters validated once at the tool-definition boundary, straight from the project's schema-serialization output — never as a raw `JSONDict` cast into the tool contract (4.3).
@@ -52,7 +52,6 @@ Test data uses real Pydantic models, or mocks whose shape satisfies 0.1's ingres
 
 ## 11. Inline Prompt Loading (Rule 11)
 Prompt prose belongs in `.md` prompt files, never Python source: system messages, runtime instructions, reviewer instructions, and retry feedback load through the project's canonical prompt-loading utility, with template substitution for dynamic values.
-*Standalone degradation: upstream loads them with `src.utils.prompts.load_prompt`; this repo has no such utility yet — keep the prose in `.md` files and never inline it.*
 
 ## 12. The "Fat Model" / Optional Overload (Rule 24)
 A model with many mutually exclusive optional fields becomes a discriminated union.

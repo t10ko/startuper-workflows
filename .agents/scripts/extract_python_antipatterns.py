@@ -2,12 +2,10 @@ from __future__ import annotations
 
 
 # --- standalone bootstrap -------------------------------------------------
-# This script may run from a consumer repo via symlink; resolve its real
-# location and put both the runtime root and the sibling-script directory on
-# sys.path before any agentic_workflows/sibling imports run.
 def _bootstrap() -> None:
     import sys as _sys
     from pathlib import Path as _Path
+
     here = _Path(__file__).resolve().parent
     for candidate in (here, *here.parents):
         if (candidate / "agentic_workflows" / "__init__.py").is_file():
@@ -25,10 +23,7 @@ import importlib
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-project_root_str = str(PROJECT_ROOT)
-if project_root_str not in sys.path:
-    sys.path.insert(0, project_root_str)
+from agentic_workflows.scan_path_inputs import ScanPathError, resolve_operand_paths
 
 
 def _parse_args() -> argparse.Namespace:
@@ -58,10 +53,29 @@ def _parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    scanner_module = importlib.import_module("agentic_workflows.python_antipattern_scanner")
+    scanner_module = importlib.import_module(
+        "agentic_workflows.python_antipattern_scanner"
+    )
     args = _parse_args()
     if args.paths:
-        report = scanner_module.build_paths_antipattern_report(Path.cwd(), args.paths)
+        try:
+            operands = resolve_operand_paths(Path.cwd(), args.paths)
+        except ScanPathError as exc:
+            print(exc, file=sys.stderr)  # noqa: T201
+            return 2
+        not_python = [
+            operand
+            for operand in operands
+            if operand.is_file() and operand.suffix != ".py"
+        ]
+        if not_python:
+            print(  # noqa: T201
+                "--paths operands are not Python files (pass .py files or "
+                "directories): " + ", ".join(str(operand) for operand in not_python),
+                file=sys.stderr,
+            )
+            return 2
+        report = scanner_module.build_paths_antipattern_report(Path.cwd(), operands)
     else:
         report = scanner_module.build_repo_antipattern_report(
             Path.cwd(), scope=args.scope

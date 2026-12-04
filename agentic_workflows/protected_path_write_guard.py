@@ -19,11 +19,12 @@ it cannot read — and states it below.
 
 The orchestration writes the same record legitimately, and no guard can tell
 *who* issued a command. What it can tell is the **route**: the orchestration
-reaches the record through `plan_run_state`'s typed API, so its command string
-carries no operand naming the file at all, while a forgery reaches it as raw
-text manipulation whose operand is the path. Measured on the documented idiom,
-`uv run python -c "... update_plan_run_state(...)"` yields no target and no
-doubt, and `sed -i '' 's/…/…/' <record>` names the record.
+reaches the record through `plan_run_state`'s typed API (or
+`python3 .agents/scripts/plan_run_record.py`), so its command string carries no
+operand naming the file at all, while a forgery reaches it as raw text
+manipulation whose operand is the path. Measured on the documented idiom,
+`python3 .agents/scripts/plan_run_record.py ...` yields no target and no doubt,
+and `sed -i '' 's/…/…/' <record>` names the record.
 
 That distinction is real, and it is also **exactly the structural hole** in the
 recognizer: an interpreter writing through its own runtime is invisible, so an
@@ -49,14 +50,11 @@ depends on a working directory. Failing open here was rejected outright:
 `T=.git/config; printf x > "$T"` is one line, and a guard that permits it
 protects nothing an attacker cannot spell around.
 
-The cost was measured, not assumed, on the 385 real command lines this
-repository's `Makefile` recipes and `scripts/**/*.sh` produce — the corpus
-`test_the_over_block_cost_on_this_repositorys_own_commands` keeps executable.
-Zero writes a protected path; **18 are refused for an unreadable target**, of
-which two are whole runnable commands (`rm -rf books/*/.conversations`, a
-glob; `cp … server-${TRIPLE}`, a variable) and the rest are fragments of a
-continued `Makefile` command that do not tokenize on their own. Each has a
-decidable spelling, and the denial says so.
+The cost is kept executable by the unit test corpus over this repository's own
+`Makefile` recipes and shell scripts: zero writes target a protected path, and
+the only refusals are commands with globs, variables, or incomplete shell
+fragments (each of which has a decidable literal spelling, and the denial says
+so).
 
 Modelling what an expansion *could* become — brace expansion is syntactic and
 enumerable, and a glob never crosses `/` nor matches a leading dot — would
@@ -96,8 +94,8 @@ it is on the file-edit route.
 Everything `shell_write_targets` declares it cannot see propagates here
 verbatim, and this guard adds nothing to that list's coverage:
 
-1. **An interpreter writing through its own runtime** — `python -c`, `uv run
-   python <script>`, `perl -e`, `node -e`, `awk`, a `Makefile` target, a
+1. **An interpreter writing through its own runtime** — `python3 -c`,
+   `python3 <script>`, `perl -e`, `node -e`, `awk`, a `Makefile` target, a
    compiled binary. The structural hole, and the same hole the orchestration's
    own legitimate write passes through.
 2. **A writing command outside the recognizer's table** — `patch`, `rsync`,
@@ -153,8 +151,8 @@ CLASS_CONSEQUENCE = {
         "pushed is the one this round's verification and secret scan actually "
         "ran against, so an agent that can write it authorizes its own push. "
         "Only the orchestrating session writes it, through "
-        "`src.utils.plan_run_state`'s write_plan_run_state / "
-        "update_plan_run_state — never a shell command."
+        "`agentic_workflows.plan_run_state` / `.agents/scripts/plan_run_record.py` "
+        "— never a shell command."
     ),
 }
 

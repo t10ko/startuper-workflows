@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentic_workflows.python_antipattern_scanner.models import RuleDefinition, RuleFinding
+from agentic_workflows.python_antipattern_scanner.models import (
+    RuleDefinition,
+    RuleFinding,
+)
 from agentic_workflows.python_antipattern_scanner.rules import ALLOW_COMMENT
 
 BOUNDARY_COMMENT = "LEGIT_BOUNDARY"
@@ -47,8 +50,20 @@ def append_rule_finding(
     )
 
 
-def skip_line_rule(line: str, rule_id: str) -> bool:
-    if ALLOW_COMMENT in line:
+def carries_boundary_marker(lines: list[str], lineno: int) -> bool:
+    """Whether ``LEGIT_BOUNDARY`` justifies the flagged line.
+
+    The marker counts on the flagged line or on the comment-only line directly
+    above it, and nowhere further.
+    """
+    if BOUNDARY_COMMENT in line_evidence(lines, lineno):
+        return True
+    line_above = line_evidence(lines, lineno - 1)
+    return line_above.startswith("#") and BOUNDARY_COMMENT in line_above
+
+
+def skip_line_rule(lines: list[str], lineno: int, rule_id: str) -> bool:
+    if ALLOW_COMMENT in line_evidence(lines, lineno):
         return True
     boundary_rule_ids = {"RULE_1", "RULE_14", "RULE_15"}
-    return rule_id in boundary_rule_ids and BOUNDARY_COMMENT in line
+    return rule_id in boundary_rule_ids and carries_boundary_marker(lines, lineno)

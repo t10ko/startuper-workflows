@@ -1,6 +1,7 @@
 ---
 name: technical-spike-candidate-runner
 description: Verify-only spike-execution specialist for the technical-spike workflow. Writes and runs exactly one new real script under verify/ for the one candidate approach assigned in the delegation prompt, against the confirmed scenario set, using real production code and real data.
+model: sonnet
 effort: high
 ---
 

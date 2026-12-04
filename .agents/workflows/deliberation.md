@@ -138,13 +138,18 @@ Every deliberation note must:
      an approved specification, then `/implement <spec-path>` to build it.
    - For work with no accepted note, run `/spec` directly; it asks about
      everything since no items are already settled.
-   - If the decision touches whole-scope, one-unit-at-a-time processing, also
-     use `.agents/workflows/architect.md` to preserve that architecture.
+   - If the decision changes a shared contract, ownership boundary, or
+     persistence model, also use `.agents/workflows/architect.md`.
 
 ## Strict Deliberation Note Template
 
 Use one file per deliberation session or tightly related decision family.
 Prefer bullets over paragraphs. Do not include an implementation plan.
+
+Front-matter status and decision-tracking rules:
+- `status: proposed | accepted | partly built | built` — `proposed` while open; `accepted` once the decisions are accepted; `partly built` when `/implement` has realized some (but not all) of the note's `**D<n>` decision IDs via a landed spec's `**Realizes:**` header; `built` when every `**D<n>` decision ID in the note is in `built_decisions` or `not_planned`.
+- `built_decisions:` — optional YAML list of `D<n>` decision IDs realized by landed specifications (written by `/implement` on landing).
+- `not_planned:` — optional YAML list of `D<n>` decision IDs the owner has explicitly decided will never be built (written only by the owner).
 
 ````markdown
 ---
@@ -158,6 +163,10 @@ related_files:
   - path/to/file.py:123
 related_workflows:
   - .agents/skills/critical-thinking/SKILL.md
+built_decisions:
+  - D1
+not_planned:
+  - D2
 ---
 
 # Deliberation: Clear Human Title

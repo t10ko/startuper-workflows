@@ -1,27 +1,18 @@
-"""One way to recognise a call, whatever spelling it is written in (REQ-060).
+"""One way to recognise a call, whatever spelling it is written in.
 
-Every check that sweeps source for call sites shares one hazard: a call is
-written more than one way. ``record(...)``, ``ledger.record(...)`` and
+Every check that sweeps Python source for call sites shares one hazard: a call
+is written more than one way. ``record(...)``, ``ledger.record(...)`` and
 ``rec(...)`` after ``from ... import record as rec`` are the same call, and a
 matcher that knows only the first reports *nothing* when a site is rewritten
 into either of the others. That direction is silent -- the derived set stays
-complete-looking with a member missing from it -- which is why every check on
-the money and progress surfaces resolves callees here rather than each
-spelling its own test.
+complete-looking with a member missing from it -- which is why static checks
+resolve callees here rather than each spelling its own matcher.
 
-**Why this sits in ``src/`` (REQ-062).** It held the same code under
-``tests/unit/support/`` and the CI gates under ``scripts/`` could not read it:
-a gate importing the test tree inverts the layering, so
-``scripts/check_no_raw_llmrequest.py`` kept a bare-name-only matcher of its
-own and stayed green while an attribute-form construction shipped in real
-production source. Nothing here belongs to tests -- it is a pure ``ast``
-reader with no fixture, no pytest import and no test data, exactly like the
-source sweepers ``src/utils/`` already ships (``type_erasure_scan.py``,
-``python_antipattern_scanner/``) -- so this is the one place both layers may
-import from.
+This is a pure stdlib ``ast`` reader with no fixture, no pytest import and no
+test data, shared by source sweepers such as ``python_antipattern_scanner/``.
 
 **What this does not reach.** A name rebound at run time (``Entry =
-models.SpendEntry``), a callee held in a variable or a container
+models.Record``), a callee held in a variable or a container
 (``recorder = ledger.record`` then ``recorder(...)``), a dynamically imported
 module, and a call whose function is itself an expression -- ``factory()(...)``
 or ``handlers[k](...)`` -- have no static name here and answer ``None``,
@@ -131,9 +122,9 @@ def dotted_callee(call: ast.Call, symbols: dict[str, str]) -> str | None:
 def import_aliases(tree: ast.AST, vocabulary: Collection[str]) -> dict[str, str]:
     """Local name -> the *vocabulary* member it stands for, for every alias.
 
-    ``from agentic_workflows.spend.ledger import record_provider_spend as rec`` binds a
-    second bare-name spelling of one call. ``import a.b as m`` needs no entry:
-    ``m.record(...)`` is an attribute call, matched on its attribute name.
+    ``from pkg.ledger import record_event as rec`` binds a second bare-name
+    spelling of one call. ``import a.b as m`` needs no entry: ``m.record(...)``
+    is an attribute call, matched on its attribute name.
     """
     wanted = frozenset(vocabulary)
     return {

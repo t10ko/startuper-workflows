@@ -1,11 +1,12 @@
 ---
 trigger: glob
-globs: "**/.agents/skills/implement/**,**/.agents/skills/code-review-fix-loop/**,**/.agents/scripts/worktree_acquire.py,**/agentic_workflows/worktree_capacity.py,**/agentic_workflows/git_write_guard.py,**/agentic_workflows/git_state_scope.py,**/.agents/hooks/block_git_mutations.py,**/.agents/config.toml"
+globs: "**/.agents/skills/implement/**,**/.agents/skills/code-review-fix-loop/**,**/.agents/scripts/worktree_acquire.py,**/agentic_workflows/worktree_capacity.py,**/agentic_workflows/worktree_sweep.py,**/agentic_workflows/git_write_guard.py,**/agentic_workflows/git_state_scope.py,**/.agents/hooks/block_git_mutations.py,**/.agents/config.toml"
 paths:
   - "**/.agents/skills/implement/**"
   - "**/.agents/skills/code-review-fix-loop/**"
   - "**/.agents/scripts/worktree_acquire.py"
   - "**/agentic_workflows/worktree_capacity.py"
+  - "**/agentic_workflows/worktree_sweep.py"
   - "**/agentic_workflows/git_write_guard.py"
   - "**/agentic_workflows/git_state_scope.py"
   - "**/.agents/hooks/block_git_mutations.py"
@@ -14,23 +15,7 @@ paths:
 
 # Agent-Owned Worktrees
 
-Recorded 2026-08-03 alongside the git-mutation guard change that finally lets
-agents clean up after themselves. Before this, `git worktree remove --force`
-and `git branch -D` were hard-blocked everywhere, and agents were told to
-keep every worktree until a human typed "merged" or "abandon" — a run that
-ended any other way left its worktree behind forever.
-`.agents/rules/block-git-mutations.md` mirrors the same guard in prose but is
-deliberately excluded from `.claude/rules/` auto-load (see
-`.agents/rules/README.md`) on the reasoning that a hook enforces a *prohibition* whether or
-not an agent has read it. That reasoning does not cover a *permission*: an
-agent that never reads this file will keep escalating a dirty worktree to a
-human because nothing tells it force-removal is now allowed. This file is
-that statement. It loads only when a session reads the worktree tooling, the
-implement or code-review-fix-loop skills, or the
-git guard: worktree creation and removal are script-only (below), so the
-agents that need the permission are exactly the ones reading those files, and
-AGENTS.md, section "Agent Orchestration", keeps the always-on summary every
-other session sees.
+Why this file exists and how it loads: `.agents/references/rule-background/agent-worktrees.md`.
 
 ## The agent-owned root
 
@@ -65,58 +50,42 @@ object that only the forensic `git fsck --unreachable` finds, and only
 until gc prunes it — never a listed, attributed, recoverable record.
 The only identity that
 survives a collision is one captured before it — a stash hash recorded
-at save time, as the stash section below prescribes — and only for
-work that was stashed.
+at save time, as `block-git-mutations.md`'s stash section prescribes — and
+only for work that was stashed.
 
-This is an accepted limit, stated and deliberately not enforced: no
-serialization mechanism is required or attempted by this change, and
-prevention is by convention alone — one writer per worktree, and a
-second actor asks or reads elsewhere before writing into a tree
-another actor may hold with uncommitted work.
+For builds, the single-writer limit is stated and deliberately not enforced. No serialization mechanism is required or attempted by this change for build checkouts. Prevention is by convention, with one writer per worktree. Spec sessions share one managed worktree and cumulative PR per outer session, including nested and sequential authors. The coordinator assigns disjoint tracked and ignored paths before dispatch and alone operates Git. Worktree acquisition and the shared Git metadata are the only setup writes outside that checkout. Every document, packet, report and scratch file stays inside it.
 
-## A commit killed by a tool timeout mid-set-aside silently discards unstaged edits
+## Three git topics `block-git-mutations.md` owns
 
-When `git commit` runs the commit gate, pre-commit sets the working
-tree's unstaged changes aside so hooks see only the staged content, and
-restores them when the hooks finish. A commit killed by a tool timeout
-mid-set-aside never reaches that restore: the unstaged edits are
-discarded, and `git status` afterwards reports the file unmodified —
-`git diff` and a source read agree — while the only surviving copy of
-the lost work sits outside the repository, in the set-aside cache
-below. That is a different loss from the collision above: here the
-work survives, but unattributed and outside any git object store.
-Staged work survives — the index is both what hooks see and what the
-commit carries. The convention that avoids the loss entirely: stage
-everything a commit is meant to carry before issuing the commit.
+That file holds the full mechanics; this file keeps only what an agent in a
+worktree does about each.
 
-The set-aside cache is `~/.cache/pre-commit/patch<ts>-<pid>` (or
-`$PRE_COMMIT_HOME` when set): machine-wide, shared by every repository
-on this machine, and its entries carry no repository, branch, or
-worktree attribution — a filename of an epoch timestamp and a PID. A
-recovering agent cannot reliably identify its own entry, so recovery
-is not merely awkward but potentially wrong — applying another
-repository's patch is a real outcome — and it is not prescribed as
-safe. There is no marker beyond
-the cache itself: pre-commit keeps no marker of which patch, if any,
-was never restored. Before any manual application, a human must check
-the entry's timestamps against when the loss happened and the patch
-content against the lost file's expected diff. Full mechanics:
-`.agents/rules/block-git-mutations.md`'s set-aside section.
+- **The `cwd` snapshot:** the guard judges the shell's directory as it is
+  before a command runs, moved only by a plain `cd <dir> &&` ahead of the
+  command in that same call. Prefix `cd .agents.worktrees/<name> && <command>`
+  (OMP: pass `cwd`); see `block-git-mutations.md`'s `cwd` section.
+- **The shared stash stack:** save with `python3 .agents/scripts/agent_stash.py save`, name an
+  entry by its hash and never its position, and drop only your own entry; see
+  `block-git-mutations.md`'s stash section.
+- **The commit gate's set-aside:** stage everything a commit must carry before
+  committing, because a commit killed by a tool timeout while the gate holds
+  the unstaged edits aside discards them.
+  See the set-aside section of `block-git-mutations.md`.
 
 ## A clean tree does not prove clean bytecode — clear `__pycache__`
 
-Reverting a module to its earlier content can leave a stale `.pyc` in
+Reverting a Python module to its earlier content can leave a stale `.pyc` in
 `__pycache__` that outlives the revert, and then `git status`, `git diff`,
 and a source read all agree the tree is clean while the interpreter still
-executes the reverted-away code. Measured on this machine's Python 3.12:
-importlib validates a cached `.pyc` against the source's mtime in whole
-seconds and its byte size, so a revert that restores a same-length source
-within the same whole-second mtime the mutated file was last imported under
-passes the check, and every later run imports the mutated bytecode. The
-signal, when it surfaces, is a wall of failures in files the change never
-touched, which reads as a broken branch rather than as stale bytecode.
-Deleting a source outright is not the hazard here: this Python refuses an
-orphaned `__pycache__` entry whose source is gone (`ModuleNotFoundError`).
+executes the reverted-away code. Python's importlib validates a cached `.pyc`
+against the source's mtime in whole seconds and its byte size, so a revert
+that restores a same-length source within the same whole-second mtime the
+mutated file was last imported under passes the check, and every later run
+imports the mutated bytecode. The signal, when it surfaces, is a wall of
+failures in files the change never touched, which reads as a broken branch
+rather than as stale bytecode. Deleting a source outright is not the hazard
+here: Python refuses an orphaned `__pycache__` entry whose source is gone
+(`ModuleNotFoundError`).
 
 No cheap detection exists — the stale entry's cached mtime and size match
 the reverted source (that is why it loads), so it is indistinguishable from
@@ -130,76 +99,76 @@ reverted file:
 find . -name '__pycache__' -type d -prune -exec rm -rf {} +
 ```
 
-## `git worktree add` is now restricted, not unconditionally allowed
+## `git worktree add` is denied in every shape; creation is script-only; the per-run cap is config-owned
 
-Before this change, `git worktree add <path>` succeeded anywhere. Now its
-`<path>` operand must itself resolve to an agent-owned location, or the
-command is blocked outright: a worktree created outside
-`.agents.worktrees/` would lose every permission this file grants, and the
-block has no relaxation. Create worktrees with an
-absolute path (`git worktree add <main-checkout-absolute-path>/.agents.worktrees/<name>
-...`) or `git -C <main-checkout-path> worktree add .agents.worktrees/<name>
-...` — a bare relative path resolves against the session's own `cwd`, so it
-only succeeds when that happens to already be the main checkout. See
-"`cwd` is a snapshot, not tracked shell state" below for why, and
-`.agents/rules/block-git-mutations.md`'s matching sections for the full
-mechanics of `-C`/`--git-dir`/`--work-tree`.
-
-## Worktree creation is script-only; the per-run cap is config-owned
-
-Never create, re-sync, or remove an agent worktree with a hand-issued `git
-worktree add`, `git worktree remove`, or branch-reset command — even in the
-authorized shapes above. The one legal route for agents is
+The guard denies every raw `git worktree add`, whatever its `<path>` operand
+and whether or not it names an agent-owned location: an unledgerized
+worktree is state no other run can attribute, and one created outside
+`.agents.worktrees/` also loses every permission this file grants. Never
+create, re-sync, or remove an agent worktree with a hand-issued `git
+worktree add`, `git worktree remove`, or branch-reset command. The one legal
+route for agents is
 `.agents/scripts/worktree_acquire.py` (`acquire`/`status`/`release`, run via
 `python3 .agents/scripts/worktree_acquire.py ...`; `acquire` and `release`
 require `--run <branch>` naming the calling run), which leases each
 worktree to exactly one run, refuses to remove or re-sync a worktree whose
 uncommitted work is not committed to its holder's branch, and releases a
-slot only to the run that owns the lease — never discarding work. There is
-no timer: a live holder is never auto-reclaimed; freeing a slot is the
-owning run's explicit, durability-gated release (a resumed run reclaims its
-own stale holders the same way, via status → release → acquire). A
-hand-issued command bypasses the lease ledger and the durability refusal,
-and is prohibited for that reason, not merely discouraged.
+slot only to the run that owns the lease — never discarding work. No
+lease renews or times out on its own; a holder is reclaimed only by the stale
+sweep below, or freed by the owning run's explicit, durability-gated release
+(a resumed run reclaims its own stale holders via status → release →
+acquire). A hand-issued command bypasses the lease ledger and the durability
+refusal, and is prohibited for that reason, not merely discouraged.
 
 The cap those commands enforce is **N: the maximum number of agent
 worktrees leased to one run under `.agents.worktrees/` at any moment**
-(other runs' worktrees — leased or not — never count against your run and
-are never touched by it; the run's single integration worktree is exempt).
-The `--run` identity is self-asserted at this trust level: the cap and the
-lease ledger fence agents against one another's worktrees, and same-user
-tampering with that identity is out of contract per the spec's
-authorization matrix.
-N's single machine-readable owner is `.agents/config.toml`
-(`[worktrees] max_concurrent`), read by the
-acquire script and the Claude Code hook backstop alike through
-`agentic_workflows/worktree_capacity` — this file deliberately restates no number,
-because a second store is how caps rot. Claude Code also enforces N as each
-session's limit on running subagents through
-`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` in `.claude/settings.json`, a copy
-`.agents/scripts/sync_claude_subagent_limit.py` writes from this value —
-never edited directly. A dispatch refused with `Concurrent subagent limit
-reached` is sent again after the next completion notice, never dropped.
-Agents never change N. The hook
-backstop runs in Claude Code only; harnesses without PreToolUse
-hooks — and ZCode's dispatched subagents and workflow agents — keep the
-script's own refusals but lose the mechanical backstop against a raw
-command — accepted, since Claude Code and ZCode are the hosts that run
-the build workflow, the workflow that
-leases worktrees this way.
+(other runs' worktrees — live, dead, or lease-less — never count against
+your run and are never touched by it, except by expiry below; the run's
+single integration worktree is exempt).
+N is owned where `.agents/AGENTS.md`'s Agent Orchestration section says
+(`.agents/config.toml`, `[worktrees] max_concurrent`), read by the
+acquire script through `agentic_workflows.worktree_capacity` — this file
+deliberately restates no number, because a second store is how caps rot. The
+hook counts no worktree: it denies every raw `git worktree add`. Claude Code
+also enforces N as each session's limit on running subagents through
+`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` in `.claude/settings.json`, a
+projection `tests/unit/test_claude_projection.py` holds equal to N. A
+dispatch refused with `Concurrent subagent limit reached` is sent again after
+the next completion notice, never dropped. Agents never change N.
 
 Removal itself is **automatic, never a human gate**: a worktree is
 released by the script the moment its holder's work has merged (or, for a
-run's integration worktree, once the run's pull request is open). What the
-old human confirmation protected is protected mechanically instead — the
-durability invariant above: commit-or-merge is verified before removal
+run's integration worktree, once the run's pull request is open). The
+durability invariant above gates it: commit-or-merge is verified before removal
 *and* before a reuse that re-syncs the tree to another tip, and the remove
 path refuses otherwise.
+
+## Stale worktrees expire — the only exception to never touching another run's worktree
+
+Every `acquire` and `status` call, from any run, first sweeps the agent
+worktrees under the capacity lock, before counting slots. A worktree is
+**stale** when its last activity is older than the staleness limit
+(`STALE_AFTER` in `agentic_workflows/worktree_sweep.py`): the newest of its
+lease's acquire time, its `logs/HEAD` change time, the change time of each
+modified or untracked non-ignored file, and its tip's commit date
+(gitignored files never count; the sweep takes no git optional locks, so it
+never resets that clock). A **clean** stale worktree (no modified or
+untracked non-ignored file, HEAD held by a branch) — any run's, lease-less,
+or an integration worktree — is removed (plain removal, never forced) and
+its lease dropped; its branch is kept, and the removal is logged and printed
+(`acquire` on stderr, `status` on stdout) with the tree's path, age, and
+branch. Removal also deletes the tree's gitignored files (for example
+`verify/` and `logs/`). A stale one that is not clean, is locked, stopped
+mid-rebase, merge, cherry-pick or bisect, or whose removal or git read git
+refuses keeps its lease, is logged, and `status` lists it with its age, path,
+and the `release` command that disposes of it without loss; `release` accepts
+a lease-less worktree under the same durability gates, refusing one that holds
+uncommitted work.
 
 ## What's unrestricted inside — scoped to the session's own `cwd`
 
 <!-- BEGIN GENERATED: git-state-scope -->
-<!-- Rendered from agentic_workflows/git_state_scope.py — never hand-edit this block. tests/unit/test_git_state_scope.py fails on any drift from the declaration. *Standalone degradation: upstream regenerates this block with scripts/render_git_state_scope_block.py; this repo has no renderer, so update the declaration and this block together.* -->
+<!-- Rendered from agentic_workflows/git_state_scope.py by .agents/scripts/render_git_state_scope_block.py; regenerate with `python3 .agents/scripts/render_git_state_scope_block.py --apply` — never hand-edit this block. tests/unit/test_git_state_scope_block.py fails on any drift from the declaration. -->
 
 What each `git` subcommand touches, declared once in code. The classification
 covers subcommands only — never flags or operand shapes — and a subcommand with
@@ -231,51 +200,12 @@ scope was never verified, while `git submodule` is denied only on its force
 forms, each documented in `.agents/rules/block-git-mutations.md`. The block
 is rendered from
 `agentic_workflows/git_state_scope.py`, and
-`tests/unit/test_git_state_scope.py` fails on any drift, so this file
-never restates the classification in prose — a second, untested store is how
-the old hand-written list rotted. (Recorded 2026-08-28: the ten-subcommand
-relaxation this section used to enumerate did not survive its own derivation
-— the entries that measured repository-wide or unverified were removed from
-the relaxation, deliberately.)
+`tests/unit/test_git_state_scope_block.py` fails on any drift, so this file
+never restates the classification in prose.
 
 Everything already allowed anywhere (`add` for an agent-owned target,
 `commit`, `merge`, `rebase`, non-force `worktree remove`, and so on) is
 unaffected by any of this.
-
-## The shared stash stack: it grows until a human prunes it — capture the hash at save time
-
-`stash` is classified repository-wide above because the stack is one list
-shared by every worktree. What that means for agents: the only stash
-commands that touch the stack without destroying anything are the additive
-ones — `git stash push`, `git stash create`, `git stash store` — plus the
-read-only `list`/`show`, and take-backs that name an explicit commit hash.
-Every positional take-back is denied in every tier: `git stash pop` in
-every spelling, `git stash apply`/`git stash branch` given a stack
-position (`stash@{n}`, `refs/stash`, bare `stash`) or no stash operand,
-and `git stash drop`/`git stash clear` outright. With every positional
-take-back denied, no agent-issued command can shrink the stack: it grows
-until a human prunes it, and that pruning is a human action performed
-outside the tool layer — a known consequence of the identity rule, not a
-surprise.
-
-Because any worktree can save onto the shared stack at any moment, a
-position is never a safe name: another agent's save between this agent's
-save and a later `git stash list` renumbers every entry. The race-free
-identity is the entry's commit hash, and the only moment to capture it is
-the save itself — `git stash create` prints the hash on stdout and
-modifies nothing (not the stack, not the working tree), and `git stash
-store` then adds exactly that commit:
-
-```bash
-HASH=$(git stash create "wip: describe the work")    # prints the hash; saves nothing
-git stash store -m "wip: describe the work" "$HASH"  # adds that exact commit to the stack
-```
-
-`git stash push` saves too, but prints no hash — saving with `push` alone
-leaves no identity to recover with. Record the hash where the next session
-will find it; recovery is then `git stash apply <hash>` (or `git stash
-branch <name> <hash>`), which removes nothing from the stack. Full
-mechanics: `.agents/rules/block-git-mutations.md`'s stash section.
 
 ## Force-removal and force-delete — gated by target, not by where you stand
 
@@ -285,61 +215,20 @@ authorized by its own *target* — the `<path>` operand for removal, every
 branch-name operand for deletion:
 
 - `git branch -D <name>` is authorized as long as every named branch starts
-  `sdd/` or `plan/` — see "The `sdd/`/`plan/` carve-out" below. A branch
-  name is never a filesystem path, so this one genuinely runs from
-  anywhere, unaffected by `cwd`.
-- `git worktree remove --force .agents.worktrees/<name>` is authorized as
-  long as its `<path>` operand *resolves* to an agent-owned worktree — but
-  a relative operand needs a base to resolve against first:
-
-  ```bash
-  git worktree remove --force .agents.worktrees/agentwt                      # cwd = main checkout     -> allowed
-  git worktree remove --force .agents.worktrees/agentwt                      # cwd = an agent worktree -> blocked
-  git -C <main-checkout-path> worktree remove --force .agents.worktrees/agentwt   # any cwd inside the repo -> allowed
-  ```
-
-  A bare relative operand resolves against the session's own `cwd`, so the
-  identical string is authorized from one `cwd` and blocked from another —
-  the *target* still decides, but the target a relative operand names
-  depends on what it resolves against. Two forms fix that: **an absolute
-  path**, or **`-C <dir>` plus a path relative to `<dir>`** — the latter
-  now works for `worktree add`/`worktree remove --force` the same way it
-  already does for the checks under "`cwd` is a snapshot" below.
-  `--git-dir`/`--work-tree` do not help here — neither moves the base a
-  relative operand resolves against.
-
-  Both of those two forms work from anywhere **inside this repository**,
-  not literally anywhere: `-C` moves the resolution base for the operand,
-  but not the anchor that decides which checkout counts as "the main
-  checkout" for the ownership test — that anchor always follows the
-  session's own actual working directory, never the `-C` value, precisely
-  so a command can't aim the ownership test at some other repository's
-  `.agents.worktrees`. A shell standing outside this repository entirely
-  therefore still fails closed no matter how the path is written.
-
-This has to be target-gated rather than cwd-scoped in the first place: git
-itself refuses to remove the worktree you are currently standing in, so a
-cwd-scoped rule would describe an operation that can never happen — exactly
-the shape of the cleanup this rule exists to enable (removing a *finished*
-worktree from outside it, e.g. from the main checkout at the build
-workflow's automatic post-merge release or its own integration-worktree
-release).
-
-## `cwd` is a snapshot, not tracked shell state
-
-The `cwd`-scoped relaxation above is keyed on the shell's working directory
-*before* the command runs — a `cd` inside the same command has not
-happened yet from the guard's point of view and changes nothing.
-
-- **In tool environments with an explicit per-command working-directory
-  parameter:** Set that parameter directly to the worktree path (e.g.
-  `cwd: ".agents.worktrees/<name>"`) and run clean git subcommands (`git
-  status`, `git add .`, `git commit -m "..."`). Never embed `-C <worktree-path>`
-  in the command itself: dynamic path arguments break prefix-matching
-  auto-approval and prompt for manual confirmation on every single command.
-- **In CLI environments without a per-command working-directory parameter
-  (like Claude Code Bash tool calls):**
-  Use `git -C <worktree-path> ...`, the reliable form that does not depend on shell state persisting between tool calls — proven for every location-based check in the guard, `--no-verify` included. Full mechanics and worked examples: see `.agents/rules/block-git-mutations.md`'s matching section.
+  `sdd/`, `plan/` or `agent/`, the prefixes agents give every branch they
+  create (`plan/` or `sdd/` for the build workflow, `agent/<slug>` for any
+  other session). A squash-merged branch never counts as merged, so `-d`
+  refuses it, and force-deleting any other branch destroys someone else's
+  work. A branch name is never a filesystem path, so this runs from anywhere,
+  unaffected by `cwd`.
+- `git worktree remove --force <path>` is authorized as long as `<path>`
+  *resolves* to an agent-owned worktree. A bare relative operand resolves
+  against the session's own `cwd`, so the identical string is authorized from
+  one `cwd` and blocked from another: write **an absolute path**, or **`-C
+  <dir>` plus a path relative to `<dir>`** (`--git-dir`/`--work-tree` do not
+  move the base). Both forms work from anywhere **inside this repository**,
+  never from a shell outside it. Mechanics:
+  `.agents/rules/block-git-mutations.md`'s "Blocked patterns" section.
 
 ## Still blocked everywhere, including inside an agent-owned worktree
 
@@ -357,41 +246,19 @@ instance is invisible from the directory itself: `.git/config` sets
 so **every worktree resolves its hooks from that one shared directory**,
 and one write there disables the commit gate for all of them at once — not
 only the worktree the write was issued from. The defense is a path-class
-refusal on both tool surfaces, stated per surface: the file-edit route
+refusal on both tool surfaces: the file-edit route
 refuses every path at or below a `.git` entry (a worktree's own pointer
 file included) plus the plan-run authorization records, and the Bash route
-refuses the write shapes a command names in its own operands — while
-interpreter-mediated Bash writes (`python -c`, a script handed to an
-interpreter, a `bash -c`/`eval` body) remain open, stated open.
+refuses the write shapes a command names in its own operands.
 `block-git-mutations.md`'s `git config` section carries the full
-two-surface statement; the ownership-anchor route under "Known gaps" in
-`.agents/references/rule-background/agent-worktrees.md` applies it to the
-pointer file.
+two-surface statement, residual included.
 
-`push` is not on this list because it was never flatly blocked in the first
-place: exactly one shape — `git push -u origin HEAD:<branch>` — can be
-authorized, and only when the branch is not `main`, is recorded as owned by
-an active run, and the pushed commit matches that run's verify-status and
-secret-scan-clean SHAs. Every other shape is denied. **This authorization
-chain is unchanged by the agent-owned-worktree tier** — being inside one
-neither relaxes nor tightens it, and the build workflow's own push step
-relies on exactly this staying true. Full mechanics:
-`.agents/rules/block-git-mutations.md`'s push section.
-
-`--no-verify` and `git commit` keep their **existing, broader** predicate —
-any linked worktree, not only an agent-owned one
-(`block-git-mutations.md`'s own `--no-verify` and `git commit` sections).
-Nothing here narrows either of those; both were already permitted in every
-linked worktree before this change and stay permitted the same way. Do not
-conflate the two predicates: "agent-owned worktree" is strictly narrower than
-"any linked worktree."
-
-## The `sdd/`/`plan/` carve-out
-
-`git branch -D <name>` is permitted only when every operand starts with
-`sdd/` or `plan/` — the two branch-name prefixes the build workflow
-owns. Force-deleting one of those is that workflow's own designed cleanup;
-force-deleting anything else destroys someone else's work.
+`push` is not on this list: it keeps its own authorization chains, which the
+agent-owned-worktree tier neither relaxes nor tightens (`block-git-mutations.md`'s
+push section). `--no-verify` keeps its broader any-linked-worktree predicate and
+`git commit` its `main`-checkout predicate (their sections there). Do not
+conflate the predicates: "agent-owned worktree" is strictly narrower than "any
+linked worktree."
 
 ## Known gaps
 

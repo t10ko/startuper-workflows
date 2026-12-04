@@ -1,29 +1,41 @@
 ---
 trigger: glob
-globs: "tests/**"
+globs: "tests/**,test/**,**/__tests__/**,**/*.test.*,**/*.spec.*,**/*_test.*"
 paths:
   - "tests/**"
+  - "test/**"
+  - "**/__tests__/**"
+  - "**/*.test.*"
+  - "**/*.spec.*"
+  - "**/*_test.*"
 ---
 
 # Test Speed and Warnings
 
-Why fast, cheap tests matter: `.agents/references/test-admission-gate.md`,
-`.agents/rules/sizing-agent-work.md`. This states the obligation only.
-
 - A test stays as fast as possible.
-- A test never waits on real wall-clock time when a fake clock, an
-  injectable event, or an equivalent stand-in proves the same behavior; a
-  new real sleep or real wait under `tests/` is a defect, and an existing
-  one is converted or exempted with a one-line reason.
-- A test uses the smallest input that proves the behavior.
-- After a run, judge slowness by processor time and by waiting time on an
-  idle machine — never by clock time alone on a busy one.
-- A full-suite run stays fast enough that nobody skips running it; when a
-  change pushes it past that, that change fixes or removes the named
+- **New/expanded cases must be effectively instant**, including setup/cleanup;
+  ACs and faster totals grant no exception. Use the narrowest public API and
+  in-process data: no installation copies, repeated repositories/worktrees,
+  nested runners or subprocess flows when an in-process call proves the same
+  contract.
+- Separate decisions/I/O through production interfaces and supported DI;
+  never internal monkeypatches, hand-rolled Git simulators or mock tautologies.
+  Measure cases before acceptance; report shared startup separately; redesign
+  unnecessary work. Product-required I/O runs only in named, separately
+  reported operational commands; never rename, mark, or move tests to hide cost
+  or claim unchanged coverage.
+- Never wait on real wall-clock time; use a fake clock, injectable event or
+  stand-in. A new real sleep or real wait under `tests/` is a defect, and an
+  existing one is converted or exempted with a one-line reason.
+- Use the smallest input that proves behavior; mark whole-tree scans explicitly
+  when a project isolates them.
+- Judge slowness by processor time and idle-machine waiting time, never
+  busy-machine clock time alone.
+- Keep the full suite fast enough that nobody skips running it; when a change
+  pushes it over the project's suite budget, fix or remove the named
   contributors rather than normalizing the slowness.
-- A test a change adds or edits, if it is measurably slow, is made faster,
-  or the reason it cannot be is stated in that change's report to the
-  owner. This obligation covers only a test a change adds or edits; it
-  does not, by itself, require auditing every existing test.
-- A warning fails a test. A new warning is fixed at its source; an ignore
-  entry is added only with a concrete, stated reason recorded beside it.
+- Redesign new/expanded slow cases before acceptance without waivers; for old
+  cases a change adds or edits, make them faster or state the reason. No
+  unrelated audit is required.
+- A warning fails a test; each new warning is fixed at its source, and any
+  ignore entry records a concrete reason beside it.

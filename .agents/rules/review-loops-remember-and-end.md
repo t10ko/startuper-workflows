@@ -8,10 +8,6 @@ paths:
 
 # Review Loops Remember Their Past and End on Purpose
 
-Recorded 2026-10-25 at the owner's request, after review-loop redos swung
-back and forth: a round that saw only the last finding fixed it and
-brought back a problem an earlier round had solved.
-
 ## The rule
 
 Every automatic review or repair loop — a judge or check asking for a new
@@ -34,17 +30,21 @@ checks both, and a loop missing either is a blocking finding.
 ### 2. Each loop's end is decided before it starts
 
 - An automatic loop has a cap, and at the cap it does one of two named things:
-  fail loudly with the open findings, or accept the last attempt and carry its
-  open findings forward.
-- A loop that accepts the last attempt skips reviewing that attempt, because a
-  review whose verdict cannot change the outcome is spent for nothing.
+  keeps its best attempt and carries that attempt's open findings forward, or
+  fails loudly with the open findings when that attempt is broken (cannot load,
+  fails its hard contract, or breaks a required invariant).
+- Every attempt gets its round's review only when that review can change the
+  outcome (for example, choosing which attempt is best or deciding whether it
+  is broken). A loop never spends a review whose verdict cannot change what
+  happens next.
 - Human review rounds (the owner approving a build, a spec, or a plan) have
   no cap; only automatic inner loops do.
 
 ## How to apply
 
-1. Name the loop's cap and its end (fail or accept-last) in the code beside the
-   cap, and test the end through the loop's entry point.
+1. Name the loop's cap, how it picks its best attempt, and what counts as
+   broken in the code beside the cap, and test the end through the loop's
+   entry point.
 2. Build the ledger from the stored findings, not by replaying transcripts, so
    its size grows by one line per finding, not by one output per round.
 3. Give the ledger to the next builder (so it does not undo a fix) and to the

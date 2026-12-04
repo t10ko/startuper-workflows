@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -13,26 +12,23 @@ from agentic_workflows.plan_run_state import (
     record_path_for_branch,
     write_plan_run_state,
 )
-from agentic_workflows.worktree_capacity import (
-    CapacitySnapshot,
-    WorktreeCapacityError,
-    capacity_snapshot,
-)
 
 
 def _main_checkout_cwd(tmp_path: Path) -> Path:
     (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     return tmp_path
 
 
 def _linked_worktree_cwd(tmp_path: Path) -> Path:
     main_repo = tmp_path / "main-repo"
-    main_repo.mkdir()
+    wt_meta = main_repo / ".git" / "worktrees" / "agent-1"
+    wt_meta.mkdir(parents=True)
+    (main_repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (wt_meta / "HEAD").write_text("ref: refs/heads/agent/1\n", encoding="utf-8")
     worktree = tmp_path / "worktree"
     worktree.mkdir()
-    (worktree / ".git").write_text(
-        f"gitdir: {main_repo}/.git/worktrees/agent-1\n", encoding="utf-8"
-    )
+    (worktree / ".git").write_text(f"gitdir: {wt_meta}\n", encoding="utf-8")
     return worktree
 
 
@@ -41,12 +37,13 @@ def _worktree_pair(tmp_path: Path) -> tuple[Path, Path]:
     agent-owned, so location-override tests are not confounded by the
     agent-worktree relaxation."""
     main_repo = tmp_path / "main-repo"
-    (main_repo / ".git").mkdir(parents=True)
+    wt_meta = main_repo / ".git" / "worktrees" / "agent-1"
+    wt_meta.mkdir(parents=True)
+    (main_repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (wt_meta / "HEAD").write_text("ref: refs/heads/agent/1\n", encoding="utf-8")
     worktree = tmp_path / "worktree"
     worktree.mkdir()
-    (worktree / ".git").write_text(
-        f"gitdir: {main_repo}/.git/worktrees/agent-1\n", encoding="utf-8"
-    )
+    (worktree / ".git").write_text(f"gitdir: {wt_meta}\n", encoding="utf-8")
     return main_repo, worktree
 
 
@@ -54,23 +51,25 @@ def _repo_with_agent_worktree(tmp_path: Path, name: str) -> tuple[Path, Path]:
     """Main checkout plus a real linked worktree at
     <main>/.agents.worktrees/<name>."""
     main_repo = tmp_path / "main-repo"
-    (main_repo / ".git" / "worktrees" / name).mkdir(parents=True)
+    wt_meta = main_repo / ".git" / "worktrees" / name
+    wt_meta.mkdir(parents=True)
+    (main_repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (wt_meta / "HEAD").write_text(f"ref: refs/heads/agent/{name}\n", encoding="utf-8")
     worktree = main_repo / ".agents.worktrees" / name
     worktree.mkdir(parents=True)
-    (worktree / ".git").write_text(
-        f"gitdir: {main_repo}/.git/worktrees/{name}\n", encoding="utf-8"
-    )
+    (worktree / ".git").write_text(f"gitdir: {wt_meta}\n", encoding="utf-8")
     return main_repo, worktree
 
 
 def _non_agent_worktree(tmp_path: Path, main_repo: Path) -> Path:
     """A linked worktree of the same `main_repo` sitting OUTSIDE the
     agent-owned root — the shape every worktree created before this rule has."""
+    wt_meta = main_repo / ".git" / "worktrees" / "legacy"
+    wt_meta.mkdir(parents=True, exist_ok=True)
+    (wt_meta / "HEAD").write_text("ref: refs/heads/agent/legacy\n", encoding="utf-8")
     worktree = tmp_path / "legacy-worktree"
     worktree.mkdir()
-    (worktree / ".git").write_text(
-        f"gitdir: {main_repo}/.git/worktrees/legacy\n", encoding="utf-8"
-    )
+    (worktree / ".git").write_text(f"gitdir: {wt_meta}\n", encoding="utf-8")
     return worktree
 
 
@@ -93,7 +92,7 @@ def _non_agent_worktree(tmp_path: Path, main_repo: Path) -> Path:
         ("git switch -c feature-x", True),
         ("cd repo && git reset --hard", True),
         ("git config --get user.name", True),
-        ("git config user.name videobooks", True),
+        ("git config user.name example-bot", True),
     ],
 )
 def test_is_git_dangerous_command(command: str, expected: bool):
@@ -160,7 +159,7 @@ def test_blocked_without_an_agent_owned_worktree(
     ("command", "expected"),
     [
         ("git config --list", True),
-        ("git config user.name videobooks", True),
+        ("git config user.name example-bot", True),
         ("git send-pack /path/to/remote", True),
         ("git push", True),
         ("git push --force-with-lease", True),
@@ -310,8 +309,10 @@ def test_no_verify_blocked_from_main_checkout_cwd(
     ("command", "expected"),
     [
         ("git status --no-verify", False),
-        ("git commit --no-verify -m 'skip hooks'", False),
-        ("git commit --amend --no-verify", False),
+        ("git commit --no-verify -m 'wip: checkpoint'", False),
+        ("git commit -n -m 'test(red): fail first'", False),
+        ("git commit --no-verify -m 'skip hooks'", True),
+        ("git commit --amend --no-verify", True),
     ],
 )
 def test_no_verify_allowed_from_linked_worktree_cwd(
@@ -321,20 +322,11 @@ def test_no_verify_allowed_from_linked_worktree_cwd(
 
 
 def test_no_verify_follows_the_location_override_like_commit(tmp_path: Path):
-    # `--no-verify` used to read raw `cwd` while `commit`, `push` and the
-    # agent-worktree relaxation all resolved -C/--git-dir/--work-tree first.
-    # `git -C <worktree> ...` is the form the rule files recommend, because the
-    # hook sees `cwd` as a pre-command snapshot, so the disagreement made the
-    # recommended form silently fail for `--no-verify` alone.
     main_repo, worktree = _worktree_pair(tmp_path)
-    into_worktree = f"git -C {worktree} commit --no-verify -m x"
-    into_main = f"git -C {main_repo} commit --no-verify -m x"
-    # Now matches the plain `git -C <worktree> commit -m x` case.
+    into_worktree = f"git -C {worktree} commit --no-verify -m 'wip: checkpoint'"
+    into_main = f"git -C {main_repo} commit --no-verify -m 'wip: checkpoint'"
     assert is_git_dangerous_command(into_worktree, main_repo) is False
-    # The bypass `_commit_is_from_linked_worktree` closes must not reopen.
     assert is_git_dangerous_command(into_main, worktree) is True
-    # A non-commit carrier aimed at the main checkout is blocked too — this
-    # one used to slip through, because raw `cwd` was a worktree.
     assert (
         is_git_dangerous_command(f"git -C {main_repo} status --no-verify", worktree)
         is True
@@ -374,9 +366,14 @@ def test_no_verify_still_fails_closed_without_a_resolvable_location(
 
 
 def test_no_verify_allowed_from_a_subdirectory_of_a_linked_worktree(tmp_path: Path):
-    subdir = _linked_worktree_cwd(tmp_path) / "src" / "utils"
+    subdir = _linked_worktree_cwd(tmp_path) / "pkg" / "utils"
     subdir.mkdir(parents=True)
-    assert is_git_dangerous_command("git commit --no-verify -m x", subdir) is False
+    assert (
+        is_git_dangerous_command(
+            "git commit --no-verify -m 'wip: checkpoint'", subdir
+        )
+        is False
+    )
 
 
 def test_no_verify_blocked_when_cwd_has_no_git_marker(tmp_path: Path):
@@ -407,7 +404,7 @@ def test_other_blocked_patterns_stay_blocked_in_a_non_agent_owned_worktree_despi
         ("git config --get user.name", True),
         ("git config --global --get user.email", True),
         ("git config --list", True),
-        ("git config user.name videobooks", True),
+        ("git config user.name example-bot", True),
         ("git config --global user.email a@b.com", True),
     ],
 )
@@ -848,239 +845,46 @@ def test_agent_ownership_anchors_on_the_main_checkout_from_any_worktree(
     assert is_git_dangerous_command(command, cwds[cwd_kind]) is False
 
 
-# --- worktree add: capacity backstop in the hook seam (REQ-009, REQ-010) --
+# --- worktree add: unconditional script-only denial ----------------------
 
 
-def _capacity_probe(
-    main_repo: Path,
-    *,
-    max_concurrent: int,
-    listed_agent_worktrees: list[str],
-) -> Callable[[Path], CapacitySnapshot]:
-    """A production-shaped probe: the SHARED capacity module's
-    `capacity_snapshot` over a real temp config file and an injected porcelain
-    listing, so the guard is judged by the same counting rule the acquire
-    script uses — never a test-private one."""
-    config_path = main_repo / ".agents" / "config.toml"
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(
-        f"[worktrees]\nmax_concurrent = {max_concurrent}\n", encoding="utf-8"
-    )
-    porcelain = f"worktree {main_repo}\n\n" + "".join(
-        f"worktree {main_repo / '.agents.worktrees' / name}\n"
-        f"branch refs/heads/sdd/{name}\n\n"
-        for name in listed_agent_worktrees
-    )
-
-    def probe(repo_root: Path) -> CapacitySnapshot:
-        return capacity_snapshot(
-            repo_root,
-            config_path=config_path,
-            worktree_lister=lambda _root: porcelain,
-        )
-
-    return probe
-
-
-@pytest.mark.parametrize(
-    ("max_concurrent", "denied"),
-    [
-        (1, True),
-        (2, False),
-    ],
-)
-def test_raw_worktree_add_denied_past_cap_allowed_under_cap(
-    tmp_path: Path, max_concurrent: int, denied: bool
+def test_raw_worktree_add_is_unconditionally_denied_and_points_at_acquire_script(
+    tmp_path: Path,
 ):
-    # The hook seam's capacity backstop: with the cap full, a raw
-    # `git worktree add` against an agent-owned target is denied and pointed
-    # at the acquire script; with a slot free, today's agent-owned-root
-    # authorization is unchanged.
+    """Fails when a raw `git worktree add` against an agent-owned target stops directing agents to worktree_acquire.py."""
     main_repo, _existing = _repo_with_agent_worktree(tmp_path, "wt")
     target = main_repo / ".agents.worktrees" / "next"
     command = f"git worktree add {target}"
-    message = build_git_danger_block_message(
-        command,
-        main_repo,
-        capacity_probe=_capacity_probe(
-            main_repo, max_concurrent=max_concurrent, listed_agent_worktrees=["wt"]
-        ),
-    )
-    assert (message is not None) is denied
-    if denied:
-        assert message is not None
-        assert "cap is full (1 of 1" in message
-        assert "scripts/worktree_acquire.py" in message
-        # The suggested command must be runnable as printed: acquire's
-        # argparse requires --run, so a hint omitting it would exit 2 the
-        # moment the agent pasted it (review-final item 2).
-        assert "acquire --name <name> --branch <branch> --run <run>" in message
-    # The capacity question lives in the hook seam only: the danger-pattern
-    # classifier stays capacity-blind, so the ownership contract it carries is
-    # judged identically whether the cap is full or not.
+    message = build_git_danger_block_message(command, main_repo)
+    assert message is not None
+    assert "worktree_acquire.py" in message
+    assert "acquire --name <name> --branch <branch> --run <run>" in message
+    # is_git_dangerous_command remains the ownership classifier (False for an agent-owned target)
     assert is_git_dangerous_command(command, main_repo) is False
 
 
-def test_undecidable_capacity_denies_the_raw_add_fail_closed(tmp_path: Path):
-    # An unreadable cap input must not become an allow: a denial naming the
-    # broken input preserves the cap, where a guessed allow would silently
-    # unbound it. The script stays the escape hatch — it fails on the same
-    # input with exit 2.
-    main_repo, _existing = _repo_with_agent_worktree(tmp_path, "wt")
-    target = main_repo / ".agents.worktrees" / "next"
-
-    def undecidable(repo_root: Path) -> CapacitySnapshot:
-        raise WorktreeCapacityError(
-            f"{(repo_root / '.agents' / 'config.toml').as_posix()} is missing "
-            "its worktrees.max_concurrent key"
-        )
-
-    message = build_git_danger_block_message(
-        f"git worktree add {target}", main_repo, capacity_probe=undecidable
-    )
-    assert message is not None
-    assert "could not be decided" in message
-    assert "worktrees.max_concurrent" in message
-    assert "scripts/worktree_acquire.py" in message
-    # Same runnable-hint invariant as the cap-full denial: the pasted
-    # command must carry acquire's required --run (review-final item 2).
-    assert "acquire --name <name> --branch <branch> --run <run>" in message
-
-
-@pytest.mark.parametrize(
-    "probe_error",
-    [
-        OSError("git worktree list was killed by a full disk"),
-        RuntimeError("symlink loop while resolving the agent worktree root"),
-        # A bare ValueError — e.g. `Path.resolve()` on an embedded NUL — is
-        # the shape the catch tuple missed: WorktreeCapacityError SUBCLASSES
-        # ValueError, so the tuple never caught the base-class raise.
-        ValueError("embedded null byte in the worktree path"),
-    ],
-    ids=["os-error", "runtime-error", "value-error"],
-)
-def test_crashing_probe_denies_the_raw_add_fail_closed(
-    tmp_path: Path, probe_error: Exception
-):
-    # A probe that CRASHES (a failed listing subprocess, a resolution error)
-    # must not escape the hook seam: the hook would exit on the traceback as a
-    # non-blocking error and an at-cap raw add would proceed with no cap and
-    # no denial anywhere. The crash is refused exactly like an undecidable
-    # input — a denial naming the failure, never an allow.
-    main_repo, _existing = _repo_with_agent_worktree(tmp_path, "wt")
-    target = main_repo / ".agents.worktrees" / "next"
-
-    def crashing(repo_root: Path) -> CapacitySnapshot:
-        raise probe_error
-
-    message = build_git_danger_block_message(
-        f"git worktree add {target}", main_repo, capacity_probe=crashing
-    )
-    assert message is not None
-    assert "could not be decided" in message
-    assert str(probe_error) in message
-    assert "scripts/worktree_acquire.py" in message
-
-
-def test_run_record_with_unresolvable_worktree_value_denies_fail_closed(
-    tmp_path: Path,
-):
-    # The natural source of the bare-ValueError escape: a run record whose
-    # `Integration worktree:` value carries an embedded NUL cannot be
-    # resolved, so whether the recorded worktree is listed is undecidable —
-    # `Path.resolve()` raises there. The probe converts that to the capacity
-    # module's fail-closed error naming the field, and the hook seam turns it
-    # into the denial — never a crash the hook would report as non-blocking
-    # while an at-cap raw add proceeds.
-    main_repo, _existing = _repo_with_agent_worktree(tmp_path, "wt")
-    target = main_repo / ".agents.worktrees" / "next"
-    config_path = main_repo / ".agents" / "config.toml"
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text("[worktrees]\nmax_concurrent = 1\n", encoding="utf-8")
-    porcelain = (
-        f"worktree {main_repo}\n\n"
-        f"worktree {main_repo / '.agents.worktrees' / 'wt'}\n"
-        "branch refs/heads/sdd/wt\n\n"
-    )
-    records_dir = main_repo / record_path_for_branch("plan/run-slug").parent
-    write_plan_run_state(
-        records_dir / record_path_for_branch("plan/run-slug").name,
-        PlanRunState(
-            status="InProgress",
-            branch="plan/run-slug",
-            integration_worktree=(
-                f"{main_repo / '.agents.worktrees' / 'recorded'}\x00"
-            ),
-            verify_status_sha="",
-            secret_scan_clean_sha="",
-            pr_url="",
-            terminal_outcome="",
-        ),
-    )
-
-    def poisoned_record_probe(repo_root: Path) -> CapacitySnapshot:
-        return capacity_snapshot(
-            repo_root,
-            config_path=config_path,
-            records_dir=records_dir,
-            worktree_lister=lambda _root: porcelain,
-        )
-
-    message = build_git_danger_block_message(
-        f"git worktree add {target}", main_repo, capacity_probe=poisoned_record_probe
-    )
-    assert message is not None
-    assert "could not be decided" in message
-    assert "Integration worktree" in message
-    assert "scripts/worktree_acquire.py" in message
-
-
-def test_default_probe_anchors_the_cap_config_on_the_main_checkout(tmp_path: Path):
-    # With no injected probe, the guard resolves `.agents/config.toml` under
-    # the command's own main checkout — never the hook process's working
-    # directory (the W0 review's CWD-relative flag, closed at this consumer).
-    # The fixture repo has no config of its own, so a denial naming ITS path
-    # proves the anchor: pytest's CWD (the real repo, which has a config) was
-    # never consulted.
-    main_repo, _existing = _repo_with_agent_worktree(tmp_path, "wt")
-    target = main_repo / ".agents.worktrees" / "next"
-    message = build_git_danger_block_message(f"git worktree add {target}", main_repo)
-    assert message is not None
-    assert "scripts/worktree_acquire.py" in message
-    assert (main_repo / ".agents" / "config.toml").as_posix() in message
-
-
-def test_forced_remove_stays_allowed_when_the_cap_is_full(tmp_path: Path):
-    # Removing a worktree FREES a slot, so the backstop must never gate the
-    # cleanup path: at a full cap, the agent-owned forced remove keeps working.
+def test_forced_remove_stays_allowed_on_agent_owned_target(tmp_path: Path):
+    """Fails when forced removal of an agent-owned worktree is mistakenly blocked like raw worktree add."""
     main_repo, existing = _repo_with_agent_worktree(tmp_path, "wt")
     message = build_git_danger_block_message(
         f"git worktree remove --force {existing}",
         main_repo,
-        capacity_probe=_capacity_probe(
-            main_repo, max_concurrent=1, listed_agent_worktrees=["wt"]
-        ),
     )
     assert message is None
 
 
-def test_capacity_backstop_does_not_mask_the_ownership_denial(tmp_path: Path):
-    # A target outside the agent root is denied for OWNERSHIP, with the
-    # generic policy message — never redirected to the script, which would
-    # refuse it too: the two denials must stay distinguishable.
+def test_worktree_add_outside_agent_root_gets_generic_ownership_denial(tmp_path: Path):
+    """Fails when an outside-root worktree add is confused with an agent-owned target refusal."""
     main_repo, _existing = _repo_with_agent_worktree(tmp_path, "wt")
     outside = tmp_path / "elsewhere"
     outside.mkdir()
     message = build_git_danger_block_message(
         f"git worktree add {outside}",
         main_repo,
-        capacity_probe=_capacity_probe(
-            main_repo, max_concurrent=5, listed_agent_worktrees=[]
-        ),
     )
     assert message is not None
     assert "Blocked dangerous git command" in message
-    assert "scripts/worktree_acquire.py" not in message
+    assert "worktree_acquire.py" not in message
 
 
 @pytest.mark.parametrize(
@@ -1281,21 +1085,9 @@ def test_a_value_error_raised_after_parsing_still_reports_a_git_block(tmp_path: 
     # reaches the same handler and must not be relabelled a parse failure.
     main_repo = _main_checkout_cwd(tmp_path)
     agent_owned = main_repo / ".agents.worktrees" / "wt"
-    parseable = f"git worktree add {agent_owned}"
+    parseable = f"git worktree remove --force {agent_owned}"
 
-    assert (
-        build_git_danger_block_message(
-            parseable,
-            main_repo,
-            # The capacity backstop judges an agent-owned add even when no danger
-            # pattern matches, so "authorized" now means under-cap too: pin the
-            # cap dimension so the refusal below can only come from the NUL.
-            capacity_probe=_capacity_probe(
-                main_repo, max_concurrent=2, listed_agent_worktrees=[]
-            ),
-        )
-        is None
-    ), (
+    assert build_git_danger_block_message(parseable, main_repo) is None, (
         "control: the same command without the NUL is authorized, so a refusal "
         "below can only come from the post-parse ValueError"
     )
@@ -1329,7 +1121,8 @@ def test_commit_blocked_from_main_checkout(
     [
         ("git commit -m 'wip'", False),
         ("git commit --amend", False),
-        ("git commit --no-verify -m 'wip'", False),
+        ("git commit --no-verify -m 'wip: checkpoint'", False),
+        ("git commit --no-verify -m 'feat: final'", True),
     ],
 )
 def test_commit_allowed_from_linked_worktree(
@@ -1509,14 +1302,10 @@ def test_take_back_denial_names_the_stack_and_the_identity_alternative(
 
 @pytest.mark.parametrize("command", ["git stash drop", "git stash clear"])
 def test_stash_stack_denial_names_pruning_as_a_human_action(command: str):
-    # The spec's permission matrix requires the drop/clear denial to name
-    # the shared stack "and that pruning is a human action" (REQ-005b): the
-    # growth consequence is part of the reason an agent is refused, not
-    # only rule-file prose.
     message = build_git_danger_block_message(command)
     assert message is not None
-    assert "pruning is a human action" in message
-    assert "outside the tool layer" in message
+    assert "agent_stash.py drop <commit>" in message
+    assert "pruned by a human" in message
 
 
 def test_an_unreadable_stash_action_denies_with_the_generic_message():

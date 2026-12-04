@@ -25,46 +25,95 @@ AGENTS_RULES_DIR = ROOT / ".agents/rules"
 # EXPECTED_DEFERRED_RULE_GLOBS.
 MAX_ALWAYS_LOADED_BYTES = 90_000
 
+# Universal language-agnostic source and test globs so consumer repos in any
+# stack (Python, JS/TS, Go, Rust, JVM, Ruby, Swift, C/C++/C#) trigger deferred
+# universal engineering rules automatically without bloating startup payload.
+UNIVERSAL_SOURCE_GLOBS: list[str] = [
+    "**/*.py",
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.js",
+    "**/*.jsx",
+    "**/*.go",
+    "**/*.rs",
+    "**/*.java",
+    "**/*.kt",
+    "**/*.rb",
+    "**/*.swift",
+    "**/*.c",
+    "**/*.cpp",
+    "**/*.cs",
+]
+
+UNIVERSAL_TEST_GLOBS: list[str] = [
+    "tests/**",
+    "test/**",
+    "**/__tests__/**",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/*_test.*",
+]
+
 # The single owner of the deferral set (`.agents/rules/README.md` points
 # here). Keyed by rule filename; values are the rule's declared `paths:`
 # globs, in declaration order. Claude Code defers the file until it reads a
 # path matching any glob.
 EXPECTED_DEFERRED_RULE_GLOBS: dict[str, list[str]] = {
+    "a-field-must-earn-its-place.md": [
+        *UNIVERSAL_SOURCE_GLOBS,
+        "**/.agents/skills/spec/**",
+    ],
     "agent-worktrees.md": [
         "**/.agents/skills/implement/**",
         "**/.agents/skills/code-review-fix-loop/**",
         "**/.agents/scripts/worktree_acquire.py",
         "**/agentic_workflows/worktree_capacity.py",
+        "**/agentic_workflows/worktree_sweep.py",
         "**/agentic_workflows/git_write_guard.py",
         "**/agentic_workflows/git_state_scope.py",
         "**/.agents/hooks/block_git_mutations.py",
         "**/.agents/config.toml",
     ],
-    "architectural-reliability.md": ["agentic_workflows/**"],
+    "architectural-reliability.md": list(UNIVERSAL_SOURCE_GLOBS),
     "clean-typing.md": ["**/*.py"],
-    "deliver-closed-domains-to-producers.md": ["agentic_workflows/**"],
-    "findings-go-in-decision-notes.md": ["**/docs/decision-notes/**"],
+    "deliver-closed-domains-to-producers.md": list(UNIVERSAL_SOURCE_GLOBS),
+    "findings-go-in-decision-notes.md": [
+        "**/docs/decision-notes/**",
+        "**/.agents/scripts/carried_findings.py",
+    ],
     "github-pr-cli.md": [
+        ".agents/skills/implement/**",
+        ".agents/skills/land-pr/**",
+        ".agents/skills/lean/**",
+        ".agents/workflows/**",
         "agentic_workflows/github_client.py",
         "agentic_workflows/secret_scan.py",
-        "tests/unit/test_github_client.py",
-        ".agents/skills/implement/**",
     ],
-    "llm-tool-output-validation.md": ["agentic_workflows/**"],
+    "llm-tool-output-validation.md": list(UNIVERSAL_SOURCE_GLOBS),
     "memory-consent.md": [
         "**/MEMORIES.md",
         "**/.agents/rules/**",
         "**/.agents/open-gaps.md",
     ],
-    "migrate-projects-never-shim.md": ["**/*.py"],
-    "model-assignment.md": ["**/.agents/specialists/**"],
+    "migrate-projects-never-shim.md": list(UNIVERSAL_SOURCE_GLOBS),
+    "model-assignment.md": [
+        "**/.agents/specialists/**",
+        "**/.agents/skills/implement/**",
+    ],
     "no-hardcoded-pattern-names-in-prompts.md": [
         "**/.agents/workflows/**",
         "**/.agents/specialists/**",
     ],
-    "no-overfitted-fixes.md": ["agentic_workflows/**"],
-    "no-real-api-calls-in-tests.md": ["tests/**/*.py"],
-    "no-unjustified-fallbacks.md": ["**/*.py"],
+    "no-overfitted-fixes.md": list(UNIVERSAL_SOURCE_GLOBS),
+    "no-real-api-calls-in-tests.md": list(UNIVERSAL_TEST_GLOBS),
+    "no-terminal-sign-in.md": [
+        "**/.agents/skills/**",
+        "**/.agents/workflows/**",
+        "**/.agents/hooks/**",
+        "**/.agents/scripts/orchestrate.py",
+        "**/agentic_workflows/usage_guard.py",
+    ],
+    "no-unjustified-fallbacks.md": list(UNIVERSAL_SOURCE_GLOBS),
     "no-unjustified-killswitches.md": ["**/.agents/config.toml"],
     "prompt-authoring.md": [
         "**/.agents/skills/**",
@@ -73,22 +122,22 @@ EXPECTED_DEFERRED_RULE_GLOBS: dict[str, list[str]] = {
         "**/.agents/workflows/**",
         "**/AGENTS.md",
     ],
-    "provider-schema-transport-fidelity.md": ["agentic_workflows/**"],
+    "provider-schema-transport-fidelity.md": list(UNIVERSAL_SOURCE_GLOBS),
     "python-antipatterns.md": ["**/*.py"],
     "review-loops-remember-and-end.md": [
         "**/.agents/skills/implement/**",
         "**/.agents/skills/code-review-fix-loop/**",
     ],
-    "root-cause-before-guardrails.md": ["agentic_workflows/**"],
-    "single-source-of-truth.md": ["agentic_workflows/**"],
+    "root-cause-before-guardrails.md": list(UNIVERSAL_SOURCE_GLOBS),
+    "single-source-of-truth.md": list(UNIVERSAL_SOURCE_GLOBS),
     "sizing-agent-work.md": [
         "**/.agents/skills/implement/**",
         "**/.agents/skills/spec/**",
         "**/.agents/skills/code-review-fix-loop/**",
         "**/.claude/agents/**",
     ],
-    "test-speed-and-warnings.md": ["tests/**"],
-    "test-suite-hygiene.md": ["tests/**"],
+    "test-speed-and-warnings.md": list(UNIVERSAL_TEST_GLOBS),
+    "test-suite-hygiene.md": list(UNIVERSAL_TEST_GLOBS),
 }
 
 _PATHS_BLOCK = re.compile(r"^paths:\n((?:\s+- .*\n)+)", re.M)
@@ -143,15 +192,27 @@ def test_no_undeclared_deferral_or_unowned_declaration() -> None:
         )
 
 
+_CROSS_LANGUAGE_CONSUMER_GLOBS = frozenset(UNIVERSAL_SOURCE_GLOBS) | frozenset(
+    UNIVERSAL_TEST_GLOBS
+)
+
+
 def test_every_declared_glob_reaches_at_least_one_real_file() -> None:
     for name, globs in EXPECTED_DEFERRED_RULE_GLOBS.items():
+        any_match = False
         for pattern in globs:
             matches = sorted(ROOT.glob(pattern))
-            assert matches, (
-                f"{name} defers behind glob {pattern!r}, which matches no "
-                "file in this repository -- the rule can never load; fix the "
-                "glob or retire the rule"
-            )
+            if matches:
+                any_match = True
+            elif pattern not in _CROSS_LANGUAGE_CONSUMER_GLOBS:
+                raise AssertionError(
+                    f"{name} defers behind repo glob {pattern!r}, which matches no "
+                    "file in this repository -- fix the glob or retire the rule"
+                )
+        assert any_match, (
+            f"{name} defers behind globs {globs!r}, none of which match any "
+            "file in this repository -- the rule can never load"
+        )
 
 
 def test_always_loaded_payload_stays_under_the_cap() -> None:

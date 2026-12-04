@@ -9,7 +9,7 @@ Do not jump directly to tables or documents. First specify the data semantics th
 For every persisted concept, establish:
 
 - what real-world or domain fact it represents;
-- source of truth;
+- source of truth, and every other writer of that fact;
 - stable identity and uniqueness scope;
 - ownership and tenant boundary;
 - one-to-one, one-to-many, or many-to-many cardinality;
@@ -53,6 +53,7 @@ Data coverage is complete only when:
 
 - every persisted concept has explicit semantics;
 - ownership, identity, cardinality, lifecycle, and retention are clear;
+- each persisted concept the spec adds or changes a writer of passes the `## Ownership gate` of `.agents/rules/single-source-of-truth.md`, read before this item is judged;
 - consistency and failure-after-mutation outcomes are defined;
 - required access patterns are documented;
 - existing-data and migration implications are addressed when relevant;
@@ -61,4 +62,3 @@ Data coverage is complete only when:
 - the data specialist reports no unresolved requirement or contract blocker, or — when no data specialist was dispatched — the coordinator has covered every item above itself and records in the document that it did.
 
 Any missing item blocks `Requirements ready`.
-

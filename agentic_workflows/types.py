@@ -1,4 +1,4 @@
-"""Shared JSON value types (stdlib-only replacement for the app's src.types)."""
+"""Shared JSON value types (stdlib-only)."""
 
 from __future__ import annotations
 

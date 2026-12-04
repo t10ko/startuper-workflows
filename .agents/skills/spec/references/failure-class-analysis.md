@@ -44,4 +44,3 @@ Failure-class coverage is complete only when:
 - the failure-class specialist reports no unresolved blocker, or — when no failure-class specialist was dispatched — the coordinator has covered every item above itself and records in the document that it did.
 
 Any missing item blocks `Requirements ready`.
-

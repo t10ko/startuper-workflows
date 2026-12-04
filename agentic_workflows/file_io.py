@@ -1,42 +1,30 @@
-"""Small stdlib atomic-file helpers shared by the ledger-owning modules."""
+"""Stdlib-only atomic file write helpers."""
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
-from uuid import uuid4
 
 
-def ensure_parent_dir(path: Path) -> Path:
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Atomically write *data* to *path* via a same-directory temporary file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def write_text_atomic(
-    path: Path,
-    content: str,
-    *,
-    encoding: str = "utf-8",
-) -> Path:
-    """Write text to `path` using a sibling temporary file and atomic replace."""
-    target = ensure_parent_dir(path)
-    tmp_path = target.parent / f".{target.name}.{uuid4().hex}.tmp"
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    tmp_path = Path(tmp_name)
     try:
-        tmp_path.write_text(content, encoding=encoding)
-        tmp_path.replace(target)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
-    return target
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
-def write_bytes_atomic(path: Path, content: bytes) -> Path:
-    """Write bytes to `path` using a sibling temporary file and atomic replace."""
-    target = ensure_parent_dir(path)
-    tmp_path = target.parent / f".{target.name}.{uuid4().hex}.tmp"
-    try:
-        tmp_path.write_bytes(content)
-        tmp_path.replace(target)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
-    return target
+def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
+    """Atomically write *text* encoded as *encoding* to *path*."""
+    write_bytes_atomic(path, text.encode(encoding))

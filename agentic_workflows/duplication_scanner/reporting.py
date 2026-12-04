@@ -19,6 +19,26 @@ def _relative(path: Path, resolved_root: Path) -> Path:
     )
 
 
+def _resolve_npx_cwd(resolved_root: Path) -> Path:
+    """Locate the directory hosting `jscpd` (repo root if it has `package.json`,
+    else the first direct child directory whose `package.json` references
+    `jscpd`, falling back to `resolved_root`)."""
+    root_pkg = resolved_root / "package.json"
+    if root_pkg.is_file():
+        return resolved_root
+    for child in sorted(resolved_root.iterdir()):
+        if not child.is_dir() or child.name.startswith(".") or child.name == "node_modules":
+            continue
+        pkg = child / "package.json"
+        if pkg.is_file():
+            try:
+                if "jscpd" in pkg.read_text(encoding="utf-8", errors="ignore"):
+                    return child
+            except OSError:
+                continue
+    return resolved_root
+
+
 def build_duplication_report(
     *,
     project_root: Path,
@@ -28,16 +48,14 @@ def build_duplication_report(
     min_tokens: int = DEFAULT_MIN_TOKENS,
     min_lines: int = DEFAULT_MIN_LINES,
 ) -> DuplicationReport:
-    """REQ-005/007/014: expand touched paths to the bounded scan corpus,
-    run jscpd once over it, and parse the result into stable-ID
-    candidates. Never raises for a scanner failure -- returns a
-    DuplicationReport with `skipped_reason` set instead, so the
-    coordinator can report the skip explicitly (per the spec's
-    error/recovery flow) rather than crashing the review loop or
-    silently falling back to LLM-only judgment."""
+    """Expand touched paths to the bounded scan corpus, run jscpd once over it,
+    and parse the result into stable-ID candidates. Never raises for a scanner
+    failure -- returns a DuplicationReport with `skipped_reason` set instead,
+    so the coordinator can report the skip explicitly rather than crashing the
+    review loop or silently falling back to LLM-only judgment."""
     resolved_root = project_root.resolve()
     scan_paths = bounded_scan_paths(project_root, touched_paths)
-    npx_cwd = resolved_root / "src-ui"
+    npx_cwd = _resolve_npx_cwd(resolved_root)
 
     try:
         report_path = run_jscpd(

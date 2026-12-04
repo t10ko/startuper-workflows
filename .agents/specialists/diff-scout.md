@@ -2,6 +2,7 @@
 name: diff-scout
 description: Read-only change analysis specialist. Inspects git diffs and statuses across independent change clusters to extract functional intent for conventional commit messages and PR summaries.
 tools: Bash, Read, Glob, Grep
+model: sonnet
 effort: high
 ---
 

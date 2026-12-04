@@ -1,0 +1,307 @@
+# .omp/config.yml (project config)
+
+# Subagents (models: one profile under .omp/profiles/ per run)
+task:
+  maxConcurrent: 3
+
+# Without a profile, both subagent slots follow the session's default model.
+# An unset task slot would let OMP fall back to the definition's bare `sonnet`.
+modelRoles:
+  task: "@default"
+  slow: "@default"
+
+# Provider usage limits: wait inside the request for the provider's reset, each
+# wait capped at 5 minutes, with enough retries to cover 5 hours (60 x 5 min).
+# Builders and lenses wait in place (`usage-guard.md`, usage-limit table).
+retry:
+  waitForUsageReset: true
+  maxDelayMs: 300000
+  maxRetries: 60
+
+# Context Compaction & Token Budget
+compaction:
+  enabled: true
+  thresholdTokens: 300000
+  midTurnEnabled: true
+
+# Reasoning & UI
+defaultThinkingLevel: "high"
+ui:
+  showThinkingSummaries: false
+
+# Memory & Boundaries
+autolearn:
+  enabled: false
+tools:
+  bash:
+    maxOutputChars: 6000
+
+# Secrets: redact configured secrets and credential-shaped tokens before they
+# reach a model provider
+secrets:
+  enabled: true
+
+# Cost visibility: per-turn token counts and a marker on prompt-cache misses
+display:
+  showTokenUsage: true
+  cacheMissMarker: true
+
+# Bash approval rules. OMP runs the `.agents/hooks/` guards through
+# `.omp/hooks/pre/repo-guards.ts`; these rules are OMP's own approval layer on
+# top of them. First matching rule wins; `*` matches anything.
+# deny/prompt rules also fire on any one command inside a chained line; an allow
+# rule never covers a chained line. Allow rules only matter outside yolo mode.
+# gitGuard is OMP's built-in refusal of stash, hard reset, and checkout/switch/restore.
+bash:
+  gitGuard: true
+  patterns:
+    # Allowed exceptions that must precede the broader rules below
+    - { match: "git restore --staged *", approval: allow }
+    - { match: "git restore -S *", approval: allow }
+    - { match: "git clean -n*", approval: allow }
+    - { match: "git clean --dry-run*", approval: allow }
+    - { match: "git remote", approval: allow }
+    - { match: "git remote -v", approval: allow }
+    - { match: "git remote get-url *", approval: allow }
+    - { match: "git remote show *", approval: allow }
+    - { match: "git stash list*", approval: allow }
+    - { match: "git stash show*", approval: allow }
+
+    # Deny: shared repository state no checkout may change
+    - { match: "git config*", approval: deny }
+    - { match: "git -C * config", approval: deny }
+    - { match: "git -C * config *", approval: deny }
+    - { match: "git -c *", approval: deny }
+    - { match: "git send-pack*", approval: deny }
+    - { match: "git remote *", approval: deny }
+    - { match: "git gc*--aggressive*", approval: deny }
+    - { match: "git gc*--prune*", approval: deny }
+    - { match: "git reflog expire*", approval: deny }
+    - { match: "git reflog delete*", approval: deny }
+    - { match: "git bisect*", approval: deny }
+    - { match: "git commit-tree*", approval: deny }
+    - { match: "git hash-object*", approval: deny }
+    - { match: "git mktree*", approval: deny }
+    - { match: "git update-ref*", approval: deny }
+    - { match: "git filter-branch*", approval: deny }
+    - { match: "git filter-repo*", approval: deny }
+    - { match: "git replace*", approval: deny }
+    - { match: "git tag -d*", approval: deny }
+    - { match: "git tag -f*", approval: deny }
+    - { match: "git tag --delete*", approval: deny }
+    - { match: "git tag --force*", approval: deny }
+    - { match: "git tag * -d*", approval: deny }
+    - { match: "git tag * -f*", approval: deny }
+    - { match: "git submodule*--force*", approval: deny }
+    - { match: "git submodule * -f*", approval: deny }
+
+    # Deny: shared stash stack (only hash-named take-backs are safe)
+    - { match: "git stash pop*", approval: deny }
+    - { match: "git stash drop*", approval: deny }
+    - { match: "git stash clear*", approval: deny }
+    - { match: "git stash apply", approval: deny }
+    - { match: "git stash apply *stash*", approval: deny }
+    - { match: "git stash branch *stash*", approval: deny }
+
+    # Deny: rewriting remote history, raw worktrees (--no-verify / commit -n is
+    # enforced by .omp/hooks/pre/repo-guards.ts -> block_git_mutations.py, which
+    # permits intermediate wip:/test(red): checkpoints inside linked worktrees)
+    - { match: "git push*--force*", approval: deny }
+    - { match: "git push -f*", approval: deny }
+    - { match: "git push * -f*", approval: deny }
+    - { match: "git push * +*", approval: deny }
+    - { match: "git push*--mirror*", approval: deny }
+    - { match: "git push*--delete*", approval: deny }
+    - { match: "git push * :*", approval: deny }
+    - { match: "git push* main", approval: deny }
+    - { match: "git push* main *", approval: deny }
+    - { match: "git push*:main", approval: deny }
+    - { match: "git push*:main *", approval: deny }
+    - { match: "git worktree add*", approval: deny }
+    - { match: "git worktree remove*", approval: deny }
+    - { match: "git worktree move*", approval: deny }
+    - { match: "git -C * worktree add*", approval: deny }
+    - { match: "git -C * worktree remove*", approval: deny }
+    # The guarded project command owns verified merges; raw gh merge stays restricted.
+    - { match: "gh pr merge*", approval: deny }
+    - { match: "gh pr close*", approval: deny }
+    - { match: "gh pr review*", approval: deny }
+
+    # Deny: secrets, machine administration, and package publishing
+    - { match: "cat *.env*", approval: deny }
+    - { match: "less *.env*", approval: deny }
+    - { match: "more *.env*", approval: deny }
+    - { match: "head *.env*", approval: deny }
+    - { match: "tail *.env*", approval: deny }
+    - { match: "bat *.env*", approval: deny }
+    - { match: "cat *.pem*", approval: deny }
+    - { match: "cat *.key", approval: deny }
+    - { match: "sudo *", approval: deny }
+    - { match: "curl *| sh*", approval: deny }
+    - { match: "curl *| bash*", approval: deny }
+    - { match: "curl *| zsh*", approval: deny }
+    - { match: "wget *| sh*", approval: deny }
+    - { match: "wget *| bash*", approval: deny }
+    - { match: "dd *", approval: deny }
+    - { match: "mkfs*", approval: deny }
+    - { match: "diskutil *", approval: deny }
+    - { match: "launchctl *", approval: deny }
+    - { match: "defaults write *", approval: deny }
+    - { match: "csrutil *", approval: deny }
+    - { match: "spctl *", approval: deny }
+    - { match: "security *", approval: deny }
+    - { match: "npm publish*", approval: deny }
+    - { match: "uv publish*", approval: deny }
+    - { match: "twine *", approval: deny }
+
+    # Allow: commits (repo guard still blocks the main checkout); the canonical
+    # run push form. Anything else about push still prompts.
+    - { match: "git commit*", approval: allow }
+    - { match: "git -C * commit*", approval: allow }
+    - { match: "git push -u origin HEAD:*", approval: allow }
+    - { match: "git push*", approval: prompt }
+    - { match: "git -C * push", approval: prompt }
+    - { match: "git -C * push *", approval: prompt }
+    - { match: "git checkout*", approval: prompt }
+    - { match: "git switch*", approval: prompt }
+    - { match: "git restore*", approval: prompt }
+    - { match: "git reset*--hard*", approval: prompt }
+    - { match: "git reset*--merge*", approval: prompt }
+    - { match: "git reset*--keep*", approval: prompt }
+    - { match: "git clean*", approval: prompt }
+    - { match: "git update-index*", approval: prompt }
+    - { match: "git branch -D*", approval: prompt }
+    - { match: "git branch * -D*", approval: prompt }
+    - { match: "git branch*--force*", approval: prompt }
+    - { match: "git branch * -f*", approval: prompt }
+    - { match: "git branch -f*", approval: prompt }
+    - { match: "git stash*", approval: prompt }
+
+    # Prompt: deletes, uploads, remote shells, processes, dependencies
+    - { match: "rm -r*", approval: prompt }
+    - { match: "rm -R*", approval: prompt }
+    - { match: "rm -fr*", approval: prompt }
+    - { match: "rm -fR*", approval: prompt }
+    - { match: "rm * -r*", approval: prompt }
+    - { match: "rm * -R*", approval: prompt }
+    - { match: "rm --recursive*", approval: prompt }
+    - { match: "find *-delete*", approval: prompt }
+    - { match: "find *-exec rm*", approval: prompt }
+    - { match: "xargs rm*", approval: prompt }
+    - { match: "curl *-d *", approval: prompt }
+    - { match: "curl *--data*", approval: prompt }
+    - { match: "curl *-F *", approval: prompt }
+    - { match: "curl *--form*", approval: prompt }
+    - { match: "curl *-T *", approval: prompt }
+    - { match: "curl *--upload-file*", approval: prompt }
+    - { match: "curl *-X POST*", approval: prompt }
+    - { match: "curl *-X PUT*", approval: prompt }
+    - { match: "curl *-X DELETE*", approval: prompt }
+    - { match: "ssh *", approval: prompt }
+    - { match: "scp *", approval: prompt }
+    - { match: "rsync *", approval: prompt }
+    - { match: "nc *", approval: prompt }
+    - { match: "osascript*", approval: prompt }
+    - { match: "crontab*", approval: prompt }
+    - { match: "chmod -R*", approval: prompt }
+    - { match: "chown *", approval: prompt }
+    - { match: "pkill *", approval: prompt }
+    - { match: "killall *", approval: prompt }
+    - { match: "kill -9 *", approval: prompt }
+    - { match: "docker system prune*", approval: prompt }
+    - { match: "docker volume rm*", approval: prompt }
+    - { match: "docker volume prune*", approval: prompt }
+    - { match: "uv add *", approval: prompt }
+    - { match: "uv remove *", approval: prompt }
+    - { match: "uv pip install*", approval: prompt }
+    - { match: "npm install *", approval: prompt }
+    - { match: "npm i *", approval: prompt }
+    - { match: "npm uninstall *", approval: prompt }
+    - { match: "npx *", approval: prompt }
+    - { match: "bunx *", approval: prompt }
+    - { match: "brew *", approval: prompt }
+
+    # Allow: reading, searching, and the repo's own checks and scripts
+    - { match: "ls*", approval: allow }
+    - { match: "pwd", approval: allow }
+    - { match: "cat *", approval: allow }
+    - { match: "head *", approval: allow }
+    - { match: "tail *", approval: allow }
+    - { match: "less *", approval: allow }
+    - { match: "wc *", approval: allow }
+    - { match: "sort *", approval: allow }
+    - { match: "uniq *", approval: allow }
+    - { match: "diff *", approval: allow }
+    - { match: "stat *", approval: allow }
+    - { match: "file *", approval: allow }
+    - { match: "tree*", approval: allow }
+    - { match: "which *", approval: allow }
+    - { match: "echo *", approval: allow }
+    - { match: "date*", approval: allow }
+    - { match: "du *", approval: allow }
+    - { match: "df*", approval: allow }
+    - { match: "rg *", approval: allow }
+    - { match: "grep *", approval: allow }
+    - { match: "find *", approval: allow }
+    - { match: "fd *", approval: allow }
+    - { match: "jq *", approval: allow }
+    - { match: "yq *", approval: allow }
+    - { match: "sed *", approval: allow }
+    - { match: "curl *", approval: allow }
+    - { match: "git status*", approval: allow }
+    - { match: "git diff*", approval: allow }
+    - { match: "git log*", approval: allow }
+    - { match: "git show*", approval: allow }
+    - { match: "git rev-parse*", approval: allow }
+    - { match: "git branch", approval: allow }
+    - { match: "git branch --list*", approval: allow }
+    - { match: "git branch -a*", approval: allow }
+    - { match: "git branch -v*", approval: allow }
+    - { match: "git branch --show-current", approval: allow }
+    - { match: "git branch agent/*", approval: allow }
+    - { match: "git branch plan/*", approval: allow }
+    - { match: "git branch sdd/*", approval: allow }
+    - { match: "git branch -d *", approval: allow }
+    - { match: "git worktree list*", approval: allow }
+    - { match: "git fetch*", approval: allow }
+    - { match: "git add *", approval: allow }
+    - { match: "git merge-base *", approval: allow }
+    - { match: "git ls-files*", approval: allow }
+    - { match: "git blame *", approval: allow }
+    - { match: "git -C * status*", approval: allow }
+    - { match: "git -C * diff*", approval: allow }
+    - { match: "git -C * log*", approval: allow }
+    - { match: "git -C * add *", approval: allow }
+    - { match: "gh pr list*", approval: allow }
+    - { match: "gh pr view*", approval: allow }
+    - { match: "gh pr create*", approval: allow }
+    - { match: "gh pr edit*", approval: allow }
+    - { match: "python3 .agents/scripts/*", approval: allow }
+    - { match: "python3 -B .agents/scripts/*", approval: allow }
+    - { match: "python3 verify/*", approval: allow }
+    - { match: "pytest*", approval: allow }
+    - { match: "ruff*", approval: allow }
+    - { match: "make verify*", approval: allow }
+    - { match: "npm run lint*", approval: allow }
+    - { match: "npm run typecheck*", approval: allow }
+    - { match: "npm test*", approval: allow }
+    - { match: "pnpm test*", approval: allow }
+    - { match: "cargo test*", approval: allow }
+    - { match: "cargo check*", approval: allow }
+    - { match: "go test*", approval: allow }
+    - { match: "go vet*", approval: allow }
+
+# MCP Discovery
+mcp:
+  autoApproveProjectServers: true
+
+collab:
+  autoStart: control
+
+# Context Excludes
+contextFiles:
+  excludes:
+    - "**/.agents.worktrees/*/CLAUDE.md"
+    - "**/.agents.worktrees/*/AGENTS.md"
+    - "**/.agents.worktrees/*/.claude/rules/**"
+    - "**/.agents.worktrees/*/.agents/rules/**"

@@ -2,6 +2,7 @@
 name: web-researcher
 description: Read-only web research agent — answers one question from public sources and returns the answer with the URLs that prove it as a bounded card directly in its reply. Use instead of the general-purpose helper for online lookups; it writes nothing and never searches this repository.
 tools: WebSearch, WebFetch, Read, Bash
+model: sonnet
 effort: high
 ---
 

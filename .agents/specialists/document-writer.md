@@ -2,6 +2,7 @@
 name: document-writer
 description: Long-document authoring specialist. Composes and writes exactly one document at the single path its brief names, and returns a bounded card carrying that path and the written file's byte size instead of the document body.
 tools: Read, Write, Glob, Grep, Bash
+model: sonnet
 effort: high
 ---
 

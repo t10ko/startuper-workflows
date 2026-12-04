@@ -1,9 +1,21 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "env": {
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
-    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "3"
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000",
+    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "3",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
   },
+  "effortLevel": "high",
+  "showThinkingSummaries": false,
+  "outputStyle": "low-cognitive-load",
+  "autoMemoryEnabled": false,
+  "bashOutputMaxChars": 6000,
+  "claudeMdExcludes": [
+    "**/.agents.worktrees/*/CLAUDE.md",
+    "**/.agents.worktrees/*/AGENTS.md",
+    "**/.agents.worktrees/*/.claude/rules/**",
+    "**/.agents.worktrees/*/.agents/rules/**"
+  ],
   "permissions": {
     "deny": [
       "Read(.env)",
@@ -13,6 +25,19 @@
     ]
   },
   "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(python3 .agents/scripts/implement_run.py *)",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/deliver_lean_progress.py\""
+          }
+        ],
+        "description": "Deliver single-session lean milestone summaries and widget payloads after implement_run.py lean-progress runs."
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash",
@@ -22,7 +47,7 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/block_git_mutations.py\""
           }
         ],
-        "description": "Block a specific set of dangerous git operations (force flags, hard resets, branch/commit switching), except inside an agent-owned worktree (.agents.worktrees/<name>); push is blocked except the one canonical `git push -u origin HEAD:<branch>` form."
+        "description": "Block a specific set of dangerous git operations (force flags, hard resets, branch/commit switching, etc.), except inside an agent-owned worktree (.agents.worktrees/<name>), where worktree-local subcommands are relaxed; git branch -D is allowed from anywhere for sdd/*, plan/* and agent/* branches; push is blocked except the one canonical `git push -u origin HEAD:<branch>` form, never for main, that clears a run's record and verified-SHA checks (plan/*, sdd/*) or the checked-out-branch and credential-scan checks (any other branch)."
       },
       {
         "matcher": "Bash",
@@ -43,6 +68,16 @@
           }
         ],
         "description": "Block shell commands that would put more than 120 lines of a file into an agent's context in one unfiltered read. A cost guard, not a security boundary; fails open rather than costing a wasted turn."
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/block_repeat_read.py\""
+          }
+        ],
+        "description": "Block a Read of file lines the agent already holds from an earlier Read in its own transcript when the file has not changed since and no compaction came between. Repeating the exact call once right after a block lets it through; fails open on a missing transcript."
       },
       {
         "matcher": "Edit|Write|NotebookEdit",
@@ -82,7 +117,7 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/limit_review_loop_iterations.py\""
           }
         ],
-        "description": "Enforce code-review-fix-loop's --max-iterations default of 5 by denying the sixth dispatch of its always-on first dimension (code-reviewer) within one session. A 20-minute idle gap starts a fresh run."
+        "description": "Enforce code-review-fix-loop's one-round cap (MAX_ITERATIONS in agentic_workflows/review_loop_iterations.py), refuse non-background sdd-implementer dispatches, and enforce the active usage-guard pause record."
       }
     ],
     "UserPromptSubmit": [
@@ -97,16 +132,41 @@
         "description": "Re-inject the canonical response-shaping contract on every user turn. Deliberately not silenced: a silently-failing hook is invisible from the agent's behavior alone."
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/scripts/orchestrate.py\" listen",
+            "asyncRewake": true,
+            "timeout": 604800
+          }
+        ],
+        "description": "Deliver scheduled /orchestrate wake notifications back to the owning Claude Desktop conversation."
+      }
+    ],
     "SessionStart": [
       {
-        "matcher": "compact",
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/scripts/orchestrate.py\" listen",
+            "asyncRewake": true,
+            "timeout": 604800
+          }
+        ],
+        "description": "Deliver pending /orchestrate wake notifications when the owning Claude Desktop session opens or resumes."
+      },
+      {
+        "matcher": "",
         "hooks": [
           {
             "type": "command",
             "command": "cat \"$CLAUDE_PROJECT_DIR/.agents/rules/response-contract.md\""
           }
         ],
-        "description": "Re-inject the response-shaping contract after a context compaction, which does not preserve hook stdout."
+        "description": "Re-inject the response-shaping contract when a session starts, resumes, clears, or compacts."
       }
     ],
     "SubagentStart": [
@@ -119,18 +179,6 @@
           }
         ],
         "description": "Inject the 'Not covered' handback contract into every read-only subagent type (the set is owned by READ_ONLY_AGENT_TYPES in agentic_workflows/agent_handback_contract.py), so an agent that stops early says what it did not reach. Context-only: it cannot change the subagent's model, tools, or prompt."
-      }
-    ],
-    "InstructionsLoaded": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agents/hooks/log_instructions_loaded.py\""
-          }
-        ],
-        "description": "Append every instruction-file load to logs/instructions_loaded.jsonl with its load_reason. Observational only \u2014 cannot filter or block a rule from loading."
       }
     ]
   }

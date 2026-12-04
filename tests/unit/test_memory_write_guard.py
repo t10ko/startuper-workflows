@@ -7,7 +7,7 @@ from agentic_workflows.memory_write_guard import (
     is_agent_memory_path,
 )
 
-MEMORY_DIR = "/Users/x/.claude/projects/-Users-x-dev-vc/memory"
+MEMORY_DIR = "/Users/x/.claude/projects/-Users-x-dev-example-project/memory"
 REPO = "/Users/x/dev/example-project"
 
 
@@ -27,9 +27,9 @@ REPO = "/Users/x/dev/example-project"
         (f"{REPO}/.claude/settings.json", False),
         (f"{REPO}/.claude/hooks/block_memory_write.py", False),
         # `.claude/projects/<slug>/` but not a memory directory.
-        ("/Users/x/.claude/projects/-Users-x-dev-vc/other/x.md", False),
+        ("/Users/x/.claude/projects/-Users-x-dev-example-project/other/x.md", False),
         # A normal repo file that merely has "memory" in its name.
-        (f"{REPO}/src/utils/memory_write_guard.py", False),
+        (f"{REPO}/pkg/memory_write_guard.py", False),
         (None, False),
     ],
 )

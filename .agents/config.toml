@@ -4,10 +4,11 @@
 # Per-run agent-worktree cap N (the acquire script and the hook backstop
 # both read N through agentic_workflows.worktree_capacity). Prose copies of
 # the cap rule reference this file; they must not restate the number.
-# Claude Code's own copy (CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS in the
-# consumer's .claude/settings.json) is written from this value by
-# .agents/scripts/sync_claude_subagent_limit.py; edit N here only, never
-# that copy.
+# Claude Code's and OMP's copies (CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS in
+# .claude/settings.json and task.maxConcurrent in .omp/config.yml) are written
+# from this value by .agents/scripts/sync_claude_subagent_limit.py.
+# Codex's derived copy is written by .agents/scripts/generate_codex_setup.py.
+#
 # Consumers: put local overrides in .agents.local.toml at the repo root
 # instead of editing this file — a consumer's .agents tree may be a symlink
 # into a shared checkout, and overrides written inside it would leak to
@@ -15,13 +16,14 @@
 [worktrees]
 max_concurrent = 3
 
-# The command a run's verification step executes (code-review-fix-loop,
-# implement landing). Must exist in the consumer
-# project and be safe to run concurrently in separate worktrees.
+# Project verification and targeted-check commands read by workflows and
+# agentic_workflows.project_config. Override per consumer in .agents.local.toml.
 [project]
 verify_cmd = "make verify"
+# quick_check_cmd = "pre-commit run --files"
+# test_cmd = "pytest -q"
 
 # Fixture used by technical-spike scripts. No default: set it if you use
-# technical-spike.
+# technical-spike against project data.
 [spike]
 # fixture = "path/to/your/fixture"

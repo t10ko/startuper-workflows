@@ -15,11 +15,8 @@ None of them raises when it discards a constraint. A discriminated union,
 a `minLength`, an `additionalProperties: false`, or a type-union can be present
 in the model, absent on the wire, and still enforced by a local Python
 validator — so the model is rejected for breaking a rule it was never shown,
-and the repair budget is charged for it.
-
-*Standalone degradation: upstream interposed a project-local converter
-(`agentic_workflows/json.py`) between those layers; this repo has no such
-module — the two layers above are the ones to verify against.*
+and the repair budget is charged for it. Verify across every layer between the
+declared schema and the wire, including any project-local schema converter.
 
 `.agents/rules/no-overfitted-fixes.md` covers the adjacent mistake of
 generalising from one example; this rule covers assuming a *declaration* is a

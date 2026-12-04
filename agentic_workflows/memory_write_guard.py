@@ -4,9 +4,7 @@ Claude Code's built-in auto-memory writes records through the ordinary
 Write/Edit tools into `~/.claude/projects/<slug>/memory/`. Those writes need
 no user approval, are untracked, and are auto-injected into every later
 session — so a rule written there silently outranks repo skills while being
-invisible to code review. A stale record written that way suppressed a
-shipped workflow across three sessions before anyone noticed (see
-`docs/decision-notes/2026-07-24-stale-memory-overrides-shipped-branch-pr-workflow.md`).
+invisible to code review, allowing stale records to suppress shipped workflows.
 
 This guard denies those writes so memories land in tracked, reviewable repo
 files instead, and only after the user explicitly agrees.

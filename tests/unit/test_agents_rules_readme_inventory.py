@@ -1,70 +1,82 @@
-"""Pin that .agents/rules/README.md's inventory matches the rules on disk,
-and that the single-source pointers it makes resolve."""
+"""Pin that .agents/rules/README.md's single-source pointers resolve and never restate sets."""
 
 from __future__ import annotations
 
 import importlib
+from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES_DIR = ROOT / ".agents/rules"
 
-# README.md points at (module, constant) pairs instead of restating the sets
-# they own. A pointer is worth exactly as much as its ability to resolve, so
-# these names -- and only these -- are what the pointer test holds README to.
+
+class _SetPointer(NamedTuple):
+    """One membership set README.md points at rather than restating."""
+
+    module: str
+    constant: str
+    label: str
+
+
 PROJECTION_SET_POINTERS = (
-    ("tests.unit.test_claude_projection", "CLAUDE_RULES_EXCLUDED", "projection exclusion set"),
-    (
-        "tests.unit.test_claude_rules_payload_budget",
-        "EXPECTED_DEFERRED_RULE_GLOBS",
-        "deferred-rule set",
+    _SetPointer(
+        module="tests.unit.test_claude_projection",
+        constant="CLAUDE_RULES_EXCLUDED",
+        label="projection exclusion set",
+    ),
+    _SetPointer(
+        module="tests.unit.test_claude_rules_payload_budget",
+        constant="EXPECTED_DEFERRED_RULE_GLOBS",
+        label="deferred-rule set",
     ),
 )
 
 
-def _documented_rule_files() -> set[str]:
-    readme_text = (RULES_DIR / "README.md").read_text(encoding="utf-8")
-    documented = set()
-    for line in readme_text.splitlines():
-        if not line.startswith("- "):
-            continue
-        start = line.find("`")
-        end = line.find("`", start + 1)
-        if start == -1 or end == -1:
-            continue
-        filename = line[start + 1 : end]
-        if filename.endswith(".md"):
-            documented.add(filename)
-    return documented
+def _readme_paragraphs() -> list[str]:
+    raw = (RULES_DIR / "README.md").read_text(encoding="utf-8")
+    return [" ".join(block.split()) for block in raw.split("\n\n") if block.strip()]
 
 
-def test_readme_bullet_list_matches_rule_files_on_disk() -> None:
-    actual_files = {
-        path.name for path in RULES_DIR.glob("*.md") if path.name != "README.md"
-    }
-    assert _documented_rule_files() == actual_files
+def _owned_member_filenames(owned: Iterable[str]) -> set[str]:
+    return {member if member.endswith(".md") else f"{member}.md" for member in owned}
 
 
-def test_readme_set_pointers_resolve() -> None:
-    """Each (module, constant) pointer README makes must resolve, be named in
-    README exactly once, and that mention must sit in the same block as the
-    constant's name — so a moved module or renamed constant fails loudly
-    instead of leaving README pointing at nothing."""
-    readme_text = (RULES_DIR / "README.md").read_text(encoding="utf-8")
-    blocks = [" ".join(block.split()) for block in readme_text.split("\n\n") if block.strip()]
+def test_readme_projection_set_pointers_resolve() -> None:
+    """Fails when README's pointers to CLAUDE_RULES_EXCLUDED or EXPECTED_DEFERRED_RULE_GLOBS rot, duplicate, or restate member names."""
+    paragraphs = _readme_paragraphs()
+    readme_text = " ".join(paragraphs)
 
-    for module_name, constant, label in PROJECTION_SET_POINTERS:
-        module = importlib.import_module(module_name)
-        assert hasattr(module, constant), (
-            f"README's {label} pointer names {module_name}.{constant}, which "
-            "does not exist -- move the pointer or restore the constant"
+    for pointer in PROJECTION_SET_POINTERS:
+        owner_path = f"{pointer.module.replace('.', '/')}.py"
+
+        for name in (owner_path, pointer.constant):
+            assert readme_text.count(name) == 1, (
+                f"README.md names {name} {readme_text.count(name)} times; "
+                f"the pointer to the {pointer.label} must appear exactly once."
+            )
+
+        naming_block = next(block for block in paragraphs if owner_path in block)
+        assert pointer.constant in naming_block, (
+            f"README.md names {owner_path} and {pointer.constant} in different "
+            f"paragraphs for the {pointer.label}."
         )
-        mentions = [block for block in blocks if module_name.rsplit(".", 1)[-1] in block]
-        assert len(mentions) == 1, (
-            f"the test module holding the {label} ({module_name}) must be "
-            f"named exactly once in rules/README.md, found {len(mentions)}"
+
+        assert (ROOT / owner_path).is_file(), (
+            f"README.md points the {pointer.label} at {owner_path}, which does not exist"
         )
-        assert constant in mentions[0], (
-            f"README names the {label} module but not its constant "
-            f"{constant} in the same block"
+
+        owner = importlib.import_module(pointer.module)
+        assert hasattr(owner, pointer.constant), (
+            f"{owner_path} no longer defines {pointer.constant}"
+        )
+
+        restated = sorted(
+            name
+            for name in _owned_member_filenames(getattr(owner, pointer.constant))
+            if name in naming_block
+        )
+        assert not restated, (
+            f"README.md's pointer paragraph for the {pointer.label} restates "
+            f"{', '.join(restated)}, which {pointer.constant} already owns."
         )

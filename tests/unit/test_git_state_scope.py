@@ -3,7 +3,7 @@
 The relaxed set must not be an independently written list a comment can lie
 about (the old comment claimed all ten members touch one working tree; the
 stash stack and the tag namespace do not). These pins bind the guard's set to
-`src/utils/git_state_scope.py`, the single place the classification lives.
+`agentic_workflows/git_state_scope.py`, the single place the classification lives.
 """
 
 import pytest

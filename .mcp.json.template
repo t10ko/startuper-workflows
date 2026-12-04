@@ -1,5 +1,5 @@
 {
-  "_comment": "Optional MCP servers the workflows can use. Copy to .mcp.json in a consumer repo to enable. mermaid: rendering diagrams in decision notes. repomix: repo packaging for context handoffs (see .agents/rules/repomix-protocol.md). Neither is required for the core plan/execute/review loop.",
+  "_comment": "Optional MCP servers the workflows can use. Copy to .mcp.json in a consumer repo to enable. mermaid: rendering diagrams in decision notes. repomix: repo packaging for context handoffs. Neither is required for the core plan/execute/review loop.",
   "mcpServers": {
     "mermaid": {
       "command": "npx",

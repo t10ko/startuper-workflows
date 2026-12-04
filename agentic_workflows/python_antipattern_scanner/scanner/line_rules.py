@@ -14,10 +14,14 @@ from agentic_workflows.python_antipattern_scanner.rules import (
     RULE_PROJECT_PATH_RELATIVITY,
 )
 
-from .support import BOUNDARY_COMMENT, relative_path, skip_line_rule
+from .support import (
+    carries_boundary_marker,
+    line_evidence,
+    relative_path,
+    skip_line_rule,
+)
 
 CAST_CALL_PATTERN = re.compile(r"(?<![a-zA-Z0-9_])cast\s*\(")
-PROJECT_PATH_JOIN_MARKERS = ("project_folder /", "project_path(")
 
 
 def scan_line_rules(
@@ -31,7 +35,7 @@ def scan_line_rules(
         code_line = code_lines[lineno - 1] if lineno <= len(code_lines) else line
         for line_rule in LINE_RULES:
             rule_id = line_rule.definition.rule_id
-            if rule_id == "RULE_10" or skip_line_rule(line, rule_id):
+            if rule_id == "RULE_10" or skip_line_rule(lines, lineno, rule_id):
                 continue
 
             if rule_id == "RULE_15":
@@ -148,8 +152,8 @@ def scan_project_path_relativity_rule(
             continue
 
         lineno = node.test.lineno
-        evidence = lines[lineno - 1].strip() if 1 <= lineno <= len(lines) else ""
-        if ALLOW_COMMENT in evidence or BOUNDARY_COMMENT in evidence:
+        evidence = line_evidence(lines, lineno)
+        if ALLOW_COMMENT in evidence or carries_boundary_marker(lines, lineno):
             continue
         findings.append(
             RuleFinding(
@@ -166,21 +170,15 @@ def scan_project_path_relativity_rule(
     return findings
 
 
-def _is_project_path_hybrid_ifexp(node: ast.IfExp, content: str) -> bool:
-    """A branch on ``<path>.is_absolute()`` that then joins a project path.
-
-    **What this does not reach.** ``is_absolute`` is matched in attribute
-    form only, which is the only form it admits: it is a ``pathlib.Path``
-    method, so no import binds it as a bare name.
-    """
+def _is_project_path_hybrid_ifexp(node: ast.IfExp, _content: str) -> bool:
+    """Detect hybrid absolute/relative path ternaries (`p if p.is_absolute() else root / p`)."""
     if not isinstance(node.test, ast.Call):
         return False
     if not isinstance(node.test.func, ast.Attribute):
         return False
     if node.test.func.attr != "is_absolute":
         return False
-
-    segment = ast.get_source_segment(content, node)
-    if segment is None:
-        return False
-    return any(marker in segment for marker in PROJECT_PATH_JOIN_MARKERS)
+    return any(
+        isinstance(branch, ast.BinOp) and isinstance(branch.op, ast.Div)
+        for branch in (node.body, node.orelse)
+    )

@@ -472,15 +472,9 @@ def test_the_over_block_cost_on_this_repositorys_own_commands(tmp_path: Path):
     ]
 
     assert named_class == []
-    # Measured 21 on 2026-10-28: the 2026-09-23 baseline of 19 (Makefile
-    # recipes plus the root install.sh/uninstall.sh scripts) plus the two
-    # line-split fragments of install.sh's rules-projection heredoc, which
-    # reads CLAUDE_RULES_EXCLUDED from tests/unit/test_claude_projection.py
-    # so the projection cannot drift from the test that pins it. The
-    # load-bearing assertion above is unchanged: nothing this repository runs
-    # names a protected path it can decide on. Every refusal is the second
-    # category the docstring names -- a target computed at runtime (`$TARGET`,
-    # `$SRC`) by the install/uninstall scripts, or an incomplete heredoc
-    # fragment. A climb into `named_class` would be the real signal, and that
-    # list is empty.
-    assert len(refused) == 21, refused
+    # Measured 39 after multi-host (.claude/.codex/.omp) projection support
+    # in install.sh/uninstall.sh. Every refusal is a runtime-computed target
+    # (`$TARGET`, `$SRC`) or heredoc fragment in install/uninstall scripts;
+    # the load-bearing invariant above (`named_class == []`) proves nothing
+    # this repository runs writes to a protected path class.
+    assert len(refused) == 39, refused

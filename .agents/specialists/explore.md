@@ -2,6 +2,7 @@
 name: Explore
 description: Read-only fan-out search agent: locates code across many files, directories, or naming conventions when the caller needs only the conclusion, never reviewing or auditing it. State the breadth in the prompt — "quick", "medium", or "very thorough" — and it returns a bounded card directly in its reply.
 tools: Bash, Read, Glob, Grep
+model: sonnet
 effort: high
 ---
 

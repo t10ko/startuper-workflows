@@ -2,6 +2,7 @@
 name: plan-scout
 description: Codebase explorer that answers one question a brief asks. Gathers concrete structural facts, call graphs, and invariant checks, writes its full report to the single path its brief names, and returns a bounded card.
 tools: Bash, Read, Write, Glob, Grep, mcp__serena__find_symbol, mcp__serena__get_symbols_overview, mcp__serena__find_referencing_symbols, mcp__serena__find_declaration, mcp__serena__find_implementations
+model: sonnet
 effort: high
 ---
 

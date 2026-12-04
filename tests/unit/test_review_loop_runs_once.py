@@ -33,7 +33,7 @@ def test_skill_description_carries_the_once_invariant() -> None:
     assert "RUNS EXACTLY ONCE PER BODY OF WORK, AT THE VERY END" in description
     for split in ("never per task", "never per task group", "never per worktree"):
         assert split in description, f"description must rule out {split!r}"
-    assert "never a second time" in description
+    assert "never a second round" in description
 
 
 def test_skill_body_forbids_every_partial_run() -> None:
@@ -48,7 +48,7 @@ def test_landing_owns_when_the_loop_runs() -> None:
     body = _single_line(LANDING)
 
     assert "Invoke the `code-review-fix-loop` skill once" in body
-    assert "It runs one review round — never a second" in body
+    assert "It runs one review round, never a second" in body
 
 
 def test_build_holds_findings_instead_of_reviewing() -> None:

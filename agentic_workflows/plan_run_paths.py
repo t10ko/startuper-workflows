@@ -1,13 +1,10 @@
 """Where a plan run's authorization record lives on disk.
 
 Split out of `plan_run_state` so a guard can name that location without paying
-for the record's *writer*: `plan_run_state` imports `file_io`, which imports
-this project's logger and configuration stack. Measured on this tree,
-`import src.utils.plan_run_state` costs 1.11s against a 0.04s interpreter
-baseline, while this module and `git_internals_edit_guard` together stay at
-0.10s. That difference is charged to every single `Edit`/`Write` a session
-makes, and a `PreToolUse` guard that fails closed on an import error would
-turn any breakage anywhere in that stack into a repository-wide edit block.
+for the record's *writer* (`plan_run_state` imports `file_io` and the
+front-matter/state machinery). Keeping this leaf module tiny keeps every
+`PreToolUse` `Edit`/`Write` hook fast and isolates the guard from unrelated
+import failures.
 
 `RUNS_DIR` has exactly one definition, here, naming the run-artifact root as
 the single owner of that path (`.agents/rules/single-source-of-truth.md`).

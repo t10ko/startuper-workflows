@@ -1,9 +1,10 @@
 """PreToolUse(Bash) guard: block a specific set of dangerous git operations.
 
-Run by Claude Code as `python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/<name>.py"`
-with the hook payload on stdin. This file may be a symlink into a separate
-checkout of the agentic-workflows repo; the bootstrap below resolves it and
-puts that checkout's `src/` on sys.path.
+Run as `python3 "$CLAUDE_PROJECT_DIR/.agents/hooks/block_git_mutations.py"`
+with the hook payload on stdin (or via the Codex/OMP/Antigravity host hook
+bridge). This file may be a symlink into a shared checkout of the
+agentic-workflows repo; the bootstrap below resolves it and puts that
+checkout's root (containing `agentic_workflows/`) on sys.path.
 """
 
 from __future__ import annotations

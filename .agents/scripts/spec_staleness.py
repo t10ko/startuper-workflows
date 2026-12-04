@@ -1,16 +1,9 @@
 """Can one spec's own citations still be trusted, or has the code they
 describe moved on since the spec's own anchor?
 
-Promoted from `verify/spec_staleness.py` (gitignored, ephemeral) into a real,
-committed gate: `.agents/references/grounding-freshness.md`'s protocol
-invokes this directly, before trusting any grounding artifact's body, so a
-spec whose citations are already confirmed unchanged does not pay
-for a fresh sweep it does not need. See
-`docs/decision-notes/2026-08-04-agent-workflow-cost-control-plan.md` §10 P2 —
-this is the "yield signal" lever sizing there names as replacing role
-enumeration: across this repo's 35 engineering-ready specs, the number of
-changed cited files ranged from 0 to 10, and re-reading the cited files
-previously cost the same for both ends of that range.
+`.agents/references/grounding-freshness.md`'s protocol invokes this directly,
+before trusting any grounding artifact's body, so a spec whose citations are
+already confirmed unchanged does not pay for a fresh sweep it does not need.
 
 The anchor is whichever key the input file carries: a `Derived-from-commit:`
 sha pins the comparison to one commit (`<sha>..HEAD`), and a `**Updated:**`
@@ -59,24 +52,16 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from agentic_workflows.design_records import CITATION_PATTERN
 from agentic_workflows.exceptions import ContractViolation
-
-logger = logging.getLogger(__name__)
 from agentic_workflows.process_runner import run_safe_process
 
-# Backtick-quoted repo-relative paths, e.g. `src/foo/bar.py` or
-# `tests/unit/test_bar.py:42` (the `:line` suffix is stripped, not part of a
-# path git can compare). Scoped to this repo's own top-level source
-# directories so a backtick-quoted shell command or config key is never
-# mistaken for a citation.
-_CITATION = re.compile(
-    r"`((?:src|tests|scripts|src-ui|\.agents|\.claude)/[\w./-]+\.\w+)(?::\d+)?`"
-)
+logger = logging.getLogger(__name__)
 
-# Both anchor keys tolerate a leading `- `: measured across this repo's 84
-# specs, 78 write `**Updated:**` at line start and 1 writes it as a list item.
-# The prefix is optional on both so neither key's reach depends on whether its
-# author happened to bullet the field.
+# Backtick-quoted repo-relative code/config paths (shared with `design_records`).
+_CITATION = CITATION_PATTERN
+
+# Both anchor keys tolerate an optional leading `- ` bullet prefix.
 _UPDATED_DATE = re.compile(
     r"^(?:- )?\*\*Updated:\*\*\s*(\d{4}-\d{2}-\d{2})", re.MULTILINE
 )

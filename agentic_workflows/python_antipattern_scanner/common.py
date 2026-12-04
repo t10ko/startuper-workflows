@@ -54,9 +54,29 @@ def hook_target_relative_path(payload: JSONDict, project_root: Path) -> Path | N
     return target_path
 
 
+_NON_SOURCE_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".agents.worktrees",
+        "tests",
+        "test",
+        "build",
+        "dist",
+    }
+)
+
+
 def is_src_path(path: Path) -> bool:
-    posix = path.as_posix()
-    return posix.startswith(("src/", "scripts/"))
+    """True when `path` is a Python source file outside tests and build/env directories."""
+    if path.suffix != ".py":
+        return False
+    return not any(part in _NON_SOURCE_DIRS for part in path.parts)
 
 
 def line_at(lines: list[str], lineno: int) -> str:

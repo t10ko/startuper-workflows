@@ -1,0 +1,30 @@
+{
+  "task": {
+    "agentModelOverrides": {
+      "Explore": "@task",
+      "architect": "@task",
+      "code-reviewer": "@task",
+      "code-simplifier": "@task",
+      "diff-scout": "@task",
+      "dimension-reviewer": "@task",
+      "document-writer": "@task",
+      "final-check": "@slow",
+      "incident-debugger": "@task",
+      "plan-scout": "@task",
+      "pr-test-analyzer": "@task",
+      "prose-accuracy-reviewer": "@task",
+      "sdd-implementer": "@default",
+      "security-reviewer": "@slow",
+      "silent-failure-hunter": "@slow",
+      "spec-adversarial-critic": "@task",
+      "spec-contract-analyst": "@task",
+      "spec-discovery-scout": "@task",
+      "spec-risk-analyst": "@task",
+      "tdd-guide": "@task",
+      "technical-spike-candidate-runner": "@task",
+      "technical-spike-scenario-scout": "@task",
+      "typing-contract-reviewer": "@task",
+      "web-researcher": "@task"
+    }
+  }
+}

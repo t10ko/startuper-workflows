@@ -12,48 +12,65 @@ seven fixed fields and nothing else this run relies on:
 Run status: <InProgress|Finished>
 Branch: plan/<run-slug>
 Integration worktree: .agents.worktrees/<run-slug>
-Verify-status SHA: <the commit the closing verification — the project's verify command (`[project] verify_cmd` in `.agents/config.toml`) — passed on, else empty>
+Verify-status SHA: <the commit closing verification (`[project].verify_cmd`) passed on, else empty>
 Secret-scan-clean SHA: <the commit the secret scan passed on, else empty>
 PR URL: <the pull request's URL, else empty>
 Terminal outcome: <empty, or how the run ended>
 ```
 
-The file-edit tools refuse to write it (the protected-path guard); the lead
-writes and updates it only through the runtime module
-`agentic_workflows.plan_run_state`: create with `write_plan_run_state` at
-`record_path_for_branch("plan/<run-slug>")`; update fields with
-`update_plan_run_state` (verify-status SHA, secret-scan SHA, PR URL,
-`Run status: Finished`, terminal outcome). *Standalone note: upstream wraps
-this in `plan_run_record.py`; the module is this repository's equivalent
-and its single writer surface.*
+The file-edit tools refuse to write it; only the record command does:
+
+```bash
+python3 .agents/scripts/plan_run_record.py create --branch plan/<run-slug> --worktree .agents.worktrees/<run-slug>
+python3 .agents/scripts/plan_run_record.py set --branch plan/<run-slug> --verify-sha <sha>
+python3 .agents/scripts/plan_run_record.py set --branch plan/<run-slug> --secret-scan-sha <sha>
+python3 .agents/scripts/plan_run_record.py set --branch plan/<run-slug> --pr-url <url>
+python3 .agents/scripts/plan_run_record.py set --branch plan/<run-slug> --status Finished
+```
 
 ## The task file
 
 `docs/runs/build-runs/<run-slug>/tasks.md` is the run's only memory: a
-session that resumes reads it and nothing else. The lead updates it in the
-same turn as every state change, editing only the lines that changed. Its
+session that resumes reads it and reconciles its immutable evidence against
+Git; the lead alone changes canonical workflow state through the shared
+commands, and metadata edits retain one owner per assignment/file/AC. Its
 shape:
 
-```markdown
+````markdown
 Specs: a=docs/specs/<spec-file>.md, b=docs/specs/<other-spec-file>.md
 Base: <sha from run start>
-Mode: allow-stop=no allow-ask=no allow-defer=no
+Mode: allow-stop=no allow-ask=no allow-defer=no no-land=no
+Profile: claude | flash
 Phase: tasks | build | main-sync | review | landing | done
 Review: none | dispatched | fixes landed at <sha>
+Workflow: groups-v1
 
 ## Tasks
-| ID | Kind | Owns | Needs | Lines | Acceptance | Status |
-|---|---|---|---|---|---|---|
-| T-01 | contracts | src/a.py, tests/unit/test_a.py | — | 450 → 470 | a:AC-001 pass | merged |
-| T-02 | build | src/b.py, src/old.py (delete), tests/unit/test_b.py | T-01 | 2600 | a:AC-002 not run, b:AC-001 manual | building |
-| T-03 | build | src/c.py, tests/unit/test_c.py | T-01 | 2400 | b:AC-002 not run | building |
-| T-04 | wiring | src/main.py | T-02, T-03 | 200 | - | waiting |
+| ID | Kind | Owns | Consumes | Lines | Acceptance |
+|---|---|---|---|---|---|
+| T-01 | contracts | pkg/a.py, tests/unit/test_a.py | — | 450 → 470 | a:AC-001 |
+| T-02 | build | pkg/b.py, pkg/old.py (delete), pkg/user.py (repair 20), tests/unit/test_b.py | pkg/a.py::Thing.run | 2600 | a:AC-002, b:AC-001 |
+| T-03 | build | pkg/c.py, tests/unit/test_c.py | pkg/a.py::make_thing | 2400 | b:AC-002 |
+| T-04 | wiring | pkg/main.py, tests/unit/test_main.py | — | 200 | a:AC-003 |
+
+## Workflow state
+```json
+{
+  "version": 1,
+  "run": "example-run",
+  "plan_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "run_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "main_base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "assignments": [],
+  "groups": []
+}
+```
 
 ## Findings
 | ID | Source | Where | Ending | Batch or note |
 |---|---|---|---|---|
-| F-01 | T-01 builder | src/a.py:40 | fixed | fix batch 1 |
-| F-02 | T-02 builder | src/c.py:12 | open | — |
+| F-01 | T-01 builder | pkg/a.py:40 | fixed | fix batch 1 |
+| F-02 | T-02 builder | pkg/c.py:12 | open | — |
 
 ## Decisions
 | ID | Decision | Why |
@@ -61,43 +78,74 @@ Review: none | dispatched | fixes landed at <sha>
 | D-01 | <a choice the lead made for the owner> | <the rule or evidence that settled it> |
 
 ## Log
-- <time> <one line per stop and its fix>
-```
+- <time> <one line per stop and its fix, and one line for each of: the `lead:` line
+  (`references/run-start.md`), a plan-check breakage report, a
+  file a merge transferred to a task's `Owns`, a retry `continued` or
+  `restarted`, a lens grant, and each usage-limit pause and resume
+  (`references/usage-guard.md`)>
+````
 
 - **Kind** is `contracts`, `build`, `wiring`, or `merge` (a main-sync
   conflict task, `references/main-sync.md`, which the check skips); what each may hold, need, and weigh is
-  `.agents/rules/sizing-agent-work.md` §3, and the lead self-checks the cut
-  against it before any builder starts. *Standalone degradation: upstream
-  enforces this with `implement_run.py plan-check`; here the lead performs
-  the check directly.*
-- **Status** is one of `waiting` (a task it needs has not merged), `ready`,
-  `building`, `merged`, or `blocked` (with its reason in the log).
+  `.agents/rules/sizing-agent-work.md` §3, checked by
+  `python3 .agents/scripts/implement_run.py plan-check --run <run-slug>`.
+- **Canonical state** is the sole owner of assignment group membership,
+  typed prerequisites, exact starts/source pins, local outcomes/logs, refusal
+  state and group candidate/intent/receipt facts; `Workflow: groups-v1` and
+  exactly one `## Workflow state` fenced JSON section are required, with no
+  legacy reader or duplicate writable Needs/Status/acceptance-result columns.
+  The JSON above illustrates root fields only: instantiate the shared
+  `WorkflowState` DTO with every table assignment, exactly one owning group
+  per assignment, typed prerequisites and concrete group reasons before the
+  plan check; never dispatch an empty or incomplete template.
+- **Projected status** follows `SKILL.md`'s Lifecycle contract: waiting, ready,
+  building, source-prepared and blocked grant no completion credit; merged and
+  acceptance results derive only from the group's verified publication,
+  including faithfully preserved verified legacy provenance after migration.
 - **Lines** is `forecast → actual`: the forecast changed lines at the cut
   (`.agents/rules/sizing-agent-work.md` §3.2, deleted lines included), then,
-  once the task merges,
-  the actual changed lines the merge landed (`git diff --shortstat
-  ORIG_HEAD HEAD`). The pair is what re-measures the size floor when enough runs
-  exist; a forecast written but never answered cannot be.
-- **Specs** (the header line) maps each alias to its spec path. The task file's header holds the
+  once the group publishes,
+  the actual authored changed lines against the assignment's exact start,
+  excluding inherited source ownership. The pair re-measures the size floor when enough runs
+  exist; a forecast written but never answered cannot be. Under
+  `Profile: flash` the cell also records the lead's builder dispatches for the
+  task: `forecast → actual (attempts n)`.
+- **Profile** (the header line) is `claude` or `flash`, written once by the
+  lead at run start (`references/run-start.md`) and fixed for the run:
+  plan-check, the review-fix partition, the packet command, and `wave-prep`
+  read it here and nowhere else.
+- **Owns** marks a deleted file `(delete)` and a file the task repairs
+  because its change breaks that file's importer `path (repair N)`, with N the
+  forecast changed lines of the repair (`references/build-loop.md`, "Cut the
+  task list").
+- **Consumes** is the one owner of the task's consumed symbols: comma-separated
+  `<repo-relative path>::<dotted name>` entries, or `—` for none. The brief's
+  `Consumes:` line is derived from it.
+- **Specs** (the header line) maps each alias to its spec path, exactly as
+  `implement_run.py admit` printed it. The task file's header holds the
   alias-to-path map and cells hold aliases only; each brief repeats the
   `alias=path` lines it needs, so path text appears nowhere else.
-- **Acceptance** names each criterion the task delivers, qualified with its
-  spec's alias (`a:AC-001`), with its result — `pass`, `fail`, `not run`, or
-  `manual`; a contracts or wiring task with no criterion writes `-`. The lead
-  runs a criterion's check when its task merges and again when landing. The
-  check itself is the spec's `Check:` line, never copied here.
+- **Acceptance** lists qualified criterion IDs (`a:AC-001`), never a mutable
+  result suffix; a contracts task with no criterion writes `-`, and each AC
+  and fail-first test has one owner. The spec owns each `Check:` command,
+  which joins the complete candidate population and closing checks; the
+  group publication owns its result, while manual checks remain distinct.
 - **Write each fact once, where its one reader looks, and point to it
   everywhere else.** Nothing else is written for the run — no handoff file,
   no separate findings file, and no builder notes beyond a stuck builder's
   file of at most 20 lines: a run that stops leaves its state in these
-  lines, and a resumed session reads only this file.
-- **Every cell is written by the lead, in the same turn as the change that
-  moves it** — a merged task's Lines, Acceptance, and Status cells, the
-  `ready` marking of the tasks that waited on it, and each new Findings row
-  with the next free ID and ending `open`. *Standalone degradation: upstream
-  writes the merge's cells with `implement_run.py merge` and appends
-  findings with `implement_run.py finding add`; here the lead makes both
-  edits directly, never after the turn that produced them.*
+  files and its durable Git/log evidence; evidence needed after parking stays
+  outside disposable worktrees until publication/accounting and dependency
+  reachability permit safe cleanup.
+- **Lifecycle writes are command-owned.** `source-prepare`, `park`, `replan`,
+  `publish` and `reconcile` bind exact source/start/base/check identity and
+  derive readiness/progress; `merge --task` uses that same group engine.
+  Never hand-write passing receipts, completion facts or closing evidence.
+  `python3 .agents/scripts/implement_run.py finding add
+  --run <run-slug> --source <who> --where <file:line> --note <text>`
+  appends one Findings row with the next free ID and ending `open`, and
+  prints that ID; the lead edits metadata, Decisions and Log directly.
+- **Mode** records `no-land=yes` only for an explicit `--no-land`. The run record owns the published PR URL and verified SHA. Keep `Phase: landing` until the selected endpoint in `landing-and-pr.md` is confirmed.
 - **Review** is rewritten when the one review round is dispatched and when
   its fixes land, so a resumed session never dispatches a second round.
 - **Ending** is `open`, `fixed`, `refused`, or `carried`
@@ -109,30 +157,26 @@ Review: none | dispatched | fixes landed at <sha>
 ## Worktree lifecycle
 
 Worktrees are acquired and released only through
-`.agents/scripts/worktree_acquire.py`, which enforces the per-run cap and
-leases each worktree to exactly one run. Raw `git worktree add` and
+`.agents/scripts/worktree_acquire.py`, which enforces the per-run cap and leases
+each worktree to exactly one run. Raw `git worktree add` and
 `git worktree remove` are prohibited.
 
 - **Bootstrap every newly acquired worktree before an agent works in it.**
-  Bootstrap only the package kinds the project actually declares, with the
-  tooling the project itself names — never an auto-detected package manager
-  running against any manifest it finds. A stdlib-only Python project needs
-  nothing here. A JavaScript/TypeScript package with a lockfile gets
-  `npm ci` inside its directory — never `npm install`, which can mutate the
-  lockfile. A lockfile-less subpackage whose tooling needs a real
-  `node_modules` gets a link to the main checkout's installed tree
-  (`ln -s <main-checkout>/<path>/node_modules <path>/node_modules`, run from
-  the worktree); a `.gitignore` `node_modules` pattern without a trailing
-  slash keeps the link out of every diff, and a task that changes that
-  package's manifest first removes the link and runs `npm ci` there — an
-  install through the link would write into the main checkout.
-- **The integration worktree** is acquired at run start and released once
-  the pull request is open. Only the lead writes it, and it rests on the
+  If the project uses per-worktree dependency environments (a virtualenv,
+  `node_modules`, build cache, etc.), sync or install them inside the new
+  worktree root before running checks. When a dependency manifest/lockfile
+  changes inside a task, install locally inside the worktree rather than
+  mutating the main checkout's shared dependency folder.
+- **The integration worktree** is acquired at run start. Its release follows
+  the selected endpoint in `landing-and-pr.md`. Only the lead writes it, and it rests on the
   run branch and clean between merges.
-- **A task's worktree** is acquired when its builder is dispatched:
-  `python3 .agents/scripts/worktree_acquire.py acquire --name <run-slug>-t<nn> --branch sdd/<run-slug>-t<nn> --run plan/<run-slug>`
-  — a new branch starts at the run branch's tip. It is released after the
-  task merges:
+- **An assignment's worktree** is leased when its builder is dispatched, by
+  `implement_run.py wave-prep` (`references/build-loop.md`, "Prepare a wave"),
+  which calls `.agents/scripts/worktree_acquire.py acquire` after recording the actual
+  start and materializing every exact prerequisite pin. Prepared members of a
+  group larger than N may park through the existing durability gate while
+  their refs/outcomes/logs remain reachable; reacquisition uses the exact pins.
+  After verified publication/accounting and retained dependency safety:
   `python3 .agents/scripts/worktree_acquire.py release --name <run-slug>-t<nn> --run plan/<run-slug>`,
   then `git branch -d sdd/<run-slug>-t<nn>`.
 - **Release is always durability-gated:** a worktree is removed or re-synced

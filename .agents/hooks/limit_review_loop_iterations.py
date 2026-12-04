@@ -1,10 +1,10 @@
-"""PreToolUse(Agent) caps for code-review-fix-loop: the one-round cap and
-the builders-run-in-background rule.
+"""PreToolUse(Agent) caps: usage guard, builders-run-in-background, and
+code-review-fix-loop's one-round cap.
 
 Session state lives in the CONSUMER project's logs/ directory (anchored at
 $CLAUDE_PROJECT_DIR), never next to this file — this script is typically a
-symlink into a separate checkout of the agentic-workflows repo shared by
-every consumer project, and each project owns its own iteration ledger.
+symlink into a separate checkout of startuper-workflows shared by every
+consumer project.
 """
 
 from __future__ import annotations
@@ -21,9 +21,6 @@ def _bootstrap_runtime() -> None:
         if (candidate / "agentic_workflows" / "__init__.py").is_file():
             sys.path.insert(0, str(candidate))
             return
-    # Mirrors the original's behavior: a hook that cannot load exits nonzero
-    # WITHOUT the block code, so the session proceeds past it (fail-open for
-    # a cost cap, never for a safety guard). The stderr note keeps it visible.
     sys.stderr.write(
         "agentic_workflows runtime not found relative to "
         f"{Path(__file__).resolve()}; the iteration cap is not enforced this "
@@ -36,16 +33,13 @@ _bootstrap_runtime()
 
 from agentic_workflows.review_loop_iterations import (
     decide_dispatch,
+    ledger_path_in,
     load_ledger,
     store_ledger,
 )
 from agentic_workflows.time import utc_now
+from agentic_workflows.usage_guard import dispatch_denial, state_path_in
 
-# A builder runs minutes to hours; a blocking Agent call holds the lead's
-# turn open for all of it, and only a turn's final message reaches the
-# owner — so a blocking builder dispatch is a silent multi-hour build, not
-# a style choice (.agents/skills/implement/SKILL.md, "Builders run in the
-# background").
 BACKGROUND_DISPATCH_AGENT_TYPES = frozenset({"sdd-implementer"})
 
 BLOCKING_DISPATCH_DENIAL = (
@@ -101,12 +95,7 @@ def extract_agent_types(payload: dict[str, object]) -> list[str]:
 
 
 def is_explicitly_blocking(payload: dict[str, object]) -> bool:
-    """Only an explicit `run_in_background: false` is a blocking dispatch.
-
-    Hosts whose subagent tool has no `run_in_background` parameter run every
-    subagent in the background and strip the key, so an absent key is not a
-    blocking dispatch.
-    """
+    """Only an explicit `run_in_background: false` is a blocking dispatch."""
     tool_input = (
         payload.get("tool_input") or payload.get("arguments") or payload.get("input")
     )
@@ -121,6 +110,14 @@ def main() -> None:
     if not isinstance(payload, dict):
         return
 
+    root = project_dir()
+    if payload.get("host") != "codex":
+        usage_denial = dispatch_denial(state_path_in(root), now=utc_now())
+        if usage_denial:
+            sys.stderr.write(f"{usage_denial}\n")
+            raise SystemExit(2)
+
+    session_id = extract_session_id(payload)
     agent_types = extract_agent_types(payload)
 
     if any(
@@ -129,12 +126,10 @@ def main() -> None:
         sys.stderr.write(BLOCKING_DISPATCH_DENIAL + "\n")
         raise SystemExit(2)
 
-    session_id = extract_session_id(payload)
-
     if not session_id or not agent_types:
         return
 
-    state_path = project_dir() / "logs" / "review_loop_iterations.json"
+    state_path = ledger_path_in(root)
 
     denial_reason: str | None = None
     for agent_type in agent_types:

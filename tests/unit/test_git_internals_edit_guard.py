@@ -92,8 +92,8 @@ def _run_hook(
         ("/repo/.git/objects/ab/cdef", True),
         ("/repo/.git/info/exclude", True),
         ("/repo/.agents.worktrees/wt/.git", True),
-        ("/repo/src/utils/config.py", False),
-        ("/repo/books/my-book/config.json", False),
+        ("/repo/pkg/config.py", False),
+        ("/repo/data/example/config.json", False),
         ("/repo/.github/workflows/ci.yml", False),
         ("/repo/.gitignore", False),
         (None, False),
@@ -190,7 +190,7 @@ def test_build_message_names_the_protected_class():
 
 def test_build_message_allows_other_files():
     assert (
-        build_git_internals_edit_block_message(Path("/repo/src/utils/config.py"))
+        build_git_internals_edit_block_message(Path("/repo/pkg/config.py"))
         is None
     )
 
@@ -308,7 +308,7 @@ def test_hook_blocks_a_path_inside_the_administrative_area():
 
 
 def test_hook_allows_an_ordinary_path():
-    done = _run_hook({"tool_input": {"file_path": "/repo/src/utils/config.py"}})
+    done = _run_hook({"tool_input": {"file_path": "/repo/pkg/config.py"}})
 
     assert done.returncode == 0
     assert done.stderr == ""
@@ -478,7 +478,7 @@ def test_protected_edit_message_names_the_class_it_refused():
 
 
 def test_protected_edit_message_allows_ordinary_paths():
-    assert build_protected_edit_block_message(Path("/repo/src/utils/config.py")) is None
+    assert build_protected_edit_block_message(Path("/repo/pkg/config.py")) is None
     assert build_protected_edit_block_message(None) is None
 
 

@@ -37,7 +37,7 @@ RULE_PROJECT_PATH_RELATIVITY = RuleDefinition(
     ),
     why=(
         "Project-owned asset paths must be portable project-relative references; "
-        "absolute paths belong only in runtime IO after resolving against project_folder."
+        "absolute paths belong only in runtime IO after resolving against the project root."
     ),
     best_fix=(
         "Persist and pass project asset paths as project-relative Path values. "
@@ -167,25 +167,25 @@ RULE_OS_PATH = RuleDefinition(
 RULE_INLINE_PROMPT_PATH = RuleDefinition(
     rule_id="RULE_INLINE_PROMPT_PATH",
     group_title="11. Inline prompt path loading",
-    message="Rule 11 inline prompt path. Use load_prompt().",
-    why="Manual prompt paths bypass the canonical path-escape guard.",
-    best_fix="Load prompt files through src.utils.prompts.load_prompt.",
+    message="Rule 11 inline prompt path. Use a central prompt loader helper.",
+    why="Manual prompt paths bypass central path-escape and lookup guards.",
+    best_fix="Load prompt files through the project's central prompt loader helper.",
 )
 
 RULE_NAIVE_TIME = RuleDefinition(
     rule_id="RULE_NAIVE_TIME",
     group_title="UTC datetime integrity",
-    message="Rule UTC naive time call. Use src.utils.time.utc_now().",
-    why="Direct datetime/date calls can create naive or local-time values.",
-    best_fix="Use src.utils.time.utc_now() for current timestamps.",
+    message="Rule UTC naive time call. Use timezone-aware UTC timestamps.",
+    why="Direct naive datetime/date calls create ambiguous local-time values.",
+    best_fix="Use timezone-aware UTC timestamps (e.g., datetime.now(datetime.UTC) or a project utc_now() helper).",
 )
 
 RULE_PRINT_LOGGING = RuleDefinition(
     rule_id="RULE_PRINT_LOGGING",
     group_title="Logging hygiene",
-    message="Rule logging print() usage. Use the project logger.",
+    message="Rule logging print() usage. Use structured logging.",
     why="print() bypasses structured logging and trace context.",
-    best_fix="Use from agentic_workflows.logger import logger or start_trace.",
+    best_fix="Use logging.getLogger(__name__) or the project's structured logger.",
 )
 
 RULE_ABSOLUTE_PROJECT_PATH_LITERAL = RuleDefinition(
@@ -193,7 +193,7 @@ RULE_ABSOLUTE_PROJECT_PATH_LITERAL = RuleDefinition(
     group_title="3. Absolute project path literal",
     message="Rule 3 absolute project path literal. Use project-relative paths.",
     why="Absolute project paths leak machine-specific state into code.",
-    best_fix="Use Path values relative to project_folder for project assets.",
+    best_fix="Use Path values relative to the project root for project assets.",
 )
 
 RULE_EXCEPTION_HYGIENE = RuleDefinition(
@@ -216,7 +216,7 @@ RULE_INTERNAL_MONKEYPATCH = RuleDefinition(
     rule_id="RULE_INTERNAL_MONKEYPATCH",
     group_title="Test internal monkeypatching",
     message="Rule test internal monkeypatch. Use dependency injection.",
-    why="Monkeypatching src.* hides broken contracts and lowers mock fidelity.",
+    why="Monkeypatching internal project modules hides broken contracts and lowers mock fidelity.",
     best_fix="Pass collaborators explicitly or use real domain/Pydantic models.",
 )
 

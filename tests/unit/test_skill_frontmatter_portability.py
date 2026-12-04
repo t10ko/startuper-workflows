@@ -1,12 +1,10 @@
-"""Pin the frontmatter invariants that keep every skill loadable in ZCode.
+"""Pin the frontmatter invariants that keep every skill portable across agent hosts.
 
-Discovered 2026-09-13 in the origin repo: ZCode's skill loader drops a skill
-outright when its frontmatter ``description`` exceeds 1024 characters, while
-Claude Code has no such limit — one skill sat at 1687 and was silently absent
-from ZCode's registry, making the SDD workflow's Step 7 skill uninvokable in
-one harness with no error anywhere. Every skill must also carry a ``name``
-matching its directory, and the progress-report skill must stay the single
-owner of the bar spec.
+Some agent skill loaders silently drop a skill whose frontmatter ``description``
+exceeds 1024 characters, while others accept longer strings. Every skill must
+keep its ``description`` within that portable limit, carry a ``name`` matching
+its directory, and leave the progress-report skill as the single owner of the
+bar spec.
 """
 
 from __future__ import annotations
@@ -19,8 +17,7 @@ SKILLS = ROOT / ".agents" / "skills"
 PROGRESS_REPORT = SKILLS / "progress-report" / "SKILL.md"
 IMPLEMENT_DIR = SKILLS / "implement"
 
-#: ZCode's frontmatter loader drops a skill whose description exceeds this;
-#: Claude Code has no such limit, so nothing in this repo may exceed it.
+#: Portable frontmatter description ceiling across strict agent skill loaders.
 MAX_DESCRIPTION_CHARS = 1024
 
 _NAME = re.compile(r"^name:\s*(?P<text>.*)$", re.MULTILINE)
@@ -70,8 +67,8 @@ def test_every_skill_has_frontmatter_fields_that_load_in_both_harnesses() -> Non
         elif len(description) > MAX_DESCRIPTION_CHARS:
             problems[relative] = (
                 f"description is {len(description)} chars; over "
-                f"{MAX_DESCRIPTION_CHARS} is dropped silently by ZCode's "
-                "skill loader"
+                f"{MAX_DESCRIPTION_CHARS} is dropped silently by strict "
+                "skill loaders"
             )
 
     assert problems == {}, problems

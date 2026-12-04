@@ -1,6 +1,7 @@
 ---
 name: technical-spike-scenario-scout
 description: Scenario-discovery specialist for the technical-spike workflow. Finds the materially distinct real-data conditions one spike should exercise, from the sub-domain named in the delegation prompt. Writes its full scenario set to the single path its brief names and returns a bounded card.
+model: sonnet
 effort: high
 ---
 

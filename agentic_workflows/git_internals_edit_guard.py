@@ -13,7 +13,7 @@ Two members:
    HEAD, refs, objects, the per-worktree `worktrees/<name>/**` records), and
    the entry itself. A linked worktree's own `.git` is a *file* whose `gitdir:`
    line names the checkout that every later authorization decision is anchored
-   on (`src/utils/git_checkout_resolution.py`), so rewriting it re-points the
+   on (`agentic_workflows/git_checkout_resolution.py`), so rewriting it re-points the
    ownership model wholesale — the hazard `.agents/rules/agent-worktrees.md`
    records. A filename predicate cannot see it: the file is named `.git`.
 2. The per-user git configuration git reads for every repository on the host —
@@ -25,7 +25,7 @@ Two members:
 ## Class 2 — a plan-run authorization record
 
 Anything at or below `PLAN_RUNS_DIR`, whose value is imported from
-`src.utils.plan_run_paths` rather than restated here. The push gate reads the
+`agentic_workflows.plan_run_paths` rather than restated here. The push gate reads the
 record for the branch being pushed and authorizes the push only when the commit
 it would send equals both recorded SHAs — the ones this round's `make verify`
 and secret scan actually ran against (`git_push_authorization`).
@@ -56,15 +56,14 @@ posture `git_write_guard` states for every rule of its own that depends on
 ## What these predicates do NOT reach
 
 - Any route other than a file-edit tool. A Bash-issued write is the subject
-  of the companion `src/utils/protected_path_write_guard.py`
-  (`.claude/hooks/block_protected_path_write.py`, matcher `Bash`), which
+  of the companion `agentic_workflows/protected_path_write_guard.py`
+  (`.agents/hooks/block_protected_path_write.py`, matcher `Bash`), which
   refuses the shapes a shell command names in its own operands — the
   `printf > <record>`, `sed -i`, `tee` and `cp` spellings this module
   measured open are refused there. What stays open on that route is an
-  interpreter writing through its own runtime (`python -c`, a `uv run`
-  script), the same route the orchestration's own legitimate record write
-  travels, so the companion states that hole rather than claiming the route
-  closed.
+  interpreter writing through its own runtime (`python3 -c`, a helper script),
+  the same route the orchestration's own legitimate record write travels, so
+  the companion states that hole rather than claiming the route closed.
 - System configuration (`/etc/gitconfig`) and the `GIT_CONFIG_SYSTEM`,
   `GIT_CONFIG_GLOBAL`, and `GIT_DIR` environment overrides, all of which can
   relocate a member of this class to a path with no `.git` component.
@@ -389,8 +388,8 @@ def build_plan_run_record_edit_block_message(
         "being pushed is the one this round's verification and secret scan ran "
         "against, so an agent that can write this file authorizes its own "
         "push. Only the orchestrating session writes it, through "
-        "`src.utils.plan_run_state`'s write_plan_run_state / "
-        "update_plan_run_state — never a file-edit tool. The vendored ledger "
+        "`agentic_workflows.plan_run_state` / `.agents/scripts/plan_run_record.py` "
+        "— never a file-edit tool. The vendored ledger "
         f"and the group notes elsewhere under `{PLAN_RUNS_DIR.parent.as_posix()}/` "
         "stay writable. If this record genuinely needs a manual change, ask "
         "the user to make it."

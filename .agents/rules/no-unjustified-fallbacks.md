@@ -1,8 +1,21 @@
 ---
 trigger: glob
-globs: "**/*.py"
+globs: "**/*.py,**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.go,**/*.rs,**/*.java,**/*.kt,**/*.rb,**/*.swift,**/*.c,**/*.cpp,**/*.cs"
 paths:
   - "**/*.py"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.go"
+  - "**/*.rs"
+  - "**/*.java"
+  - "**/*.kt"
+  - "**/*.rb"
+  - "**/*.swift"
+  - "**/*.c"
+  - "**/*.cpp"
+  - "**/*.cs"
 ---
 
 # No Unjustified Fallbacks
@@ -25,11 +38,11 @@ Old project data is never such a reason: migrate it instead
 This is not a ban on fallbacks. It is a ban on fallbacks that exist because
 they were easier than establishing what the contract actually is.
 
-## Why, in the project's own terms
+## Why this matters
 
-This is an MVP / Alpha. Seeing real problems as they arise is worth more
-than surviving them quietly. A bug that surfaces gets fixed; a bug absorbed
-by a fallback stays in the system, and the fallback makes it look handled.
+Seeing real contract violations as they arise is worth more than surviving them
+quietly. A bug that surfaces gets fixed; a bug absorbed by a fallback stays in
+the system, and the fallback makes it look handled.
 
 That is the deeper harm: an unjustified fallback is not merely dead weight,
 it is **concealment**. It converts a signal into silence, at the exact

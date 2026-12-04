@@ -1,0 +1,1 @@
+../../.agents/skills/spec/agents/discovery-scout.md

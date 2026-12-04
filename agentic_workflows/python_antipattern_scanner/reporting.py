@@ -6,16 +6,43 @@ from .models import AntipatternReport, OptionalArgFinding, RuleFinding
 from .optional_arg_logic import scan_optional_arg_shims_with_notes
 from .scanner import scan_python_antipatterns
 
+_SKIP_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".agents.worktrees",
+        "build",
+        "dist",
+    }
+)
 
-def _iter_python_paths(project_root: Path, paths: list[Path]) -> list[Path]:
+
+def _iter_python_paths(
+    project_root: Path, paths: list[Path], *, include_tests: bool = True
+) -> list[Path]:
     scanned_paths: list[Path] = []
+    skip = _SKIP_DIRS if include_tests else (_SKIP_DIRS | {"tests", "test"})
     for raw_path in paths:
         path = raw_path if raw_path.is_absolute() else project_root / raw_path
         if path.is_file() and path.suffix == ".py":
             scanned_paths.append(path)
             continue
         if path.is_dir():
-            scanned_paths.extend(sorted(p for p in path.rglob("*.py") if p.is_file()))
+            for candidate in sorted(path.rglob("*.py")):
+                if not candidate.is_file():
+                    continue
+                try:
+                    rel_parts = candidate.relative_to(project_root).parts
+                except ValueError:
+                    rel_parts = candidate.parts
+                if any(part in skip for part in rel_parts):
+                    continue
+                scanned_paths.append(candidate)
     return sorted(set(scanned_paths))
 
 
@@ -60,15 +87,12 @@ def _build_report_from_paths(
 
 def build_repo_antipattern_report(
     project_root: Path,
-    scope: str = "src-tooling",
+    scope: str = "repo",
 ) -> AntipatternReport:
-    targets = [
-        project_root / "src",
-        project_root / "scripts",
-        project_root / ".agents" / "hooks",
-        project_root / ".agents" / "skills",
-    ]
-    scanned_paths = _iter_python_paths(project_root, targets)
+    include_tests = scope == "all"
+    scanned_paths = _iter_python_paths(
+        project_root, [project_root], include_tests=include_tests
+    )
     return _build_report_from_paths(project_root, scope, scanned_paths)
 
 

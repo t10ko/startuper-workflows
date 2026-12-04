@@ -18,7 +18,7 @@ changing the code, the settings, or the plan?**
 
 | The trigger is | For example | Ending |
 |---|---|---|
-| **Waiting to happen** — something the product already does or meets in normal use, however rarely | any input its stated scope accepts (any value, language, or length); any state its code can reach (data an older version saved, an interrupted job, an empty list a caller can pass); any failure of what it calls (a provider error or odd reply, a timeout, a full disk); any overlap it allows (two jobs at once, a retry); anything time brings (a resumed run, a growing log) | admitted |
+| **Waiting to happen** — something the product already does or meets in normal use, however rarely | any input its stated scope accepts (any valid payload, locale, or size); any state its code can reach (data an older run saved, an interrupted job, an empty list a caller can pass); any failure of what it calls (a provider error or odd reply, a timeout, a full disk); any overlap it allows (two jobs at once, a retry); anything time brings (a resumed run, a growing log) | admitted |
 | **Not known to ever come** — it needs a decision nobody has made | a feature not yet asked for; a caller that does not exist; a setting value nothing sets and no doc offers; a provider or library changing its documented contract; someone first editing the code | refused as a suggestion |
 | **No trigger** — a preference | a nicer shape, a rename, a refactor idea | refused as a suggestion |
 
@@ -55,9 +55,12 @@ Fixed in this run:
 - **A carried note this run picked up** that is still real (§5).
 
 Every other real finding is **carried** — it lies outside this run's files,
-so fixing it here would grow the run past its specs. With `--allow-defer`
-only what the run broke and serious problems are fixed; the run's own files'
-older defects and picked-up notes are carried too.
+so fixing it here would grow the run past its specs. The one exception is
+§6's floor, which pulls carried notes from outside the run's folders into
+the fix wave when the run would otherwise leave the pool bigger. With
+`--allow-defer` only what the run broke and serious problems are fixed; the
+run's own files' older defects and picked-up notes are carried too, and §6's
+floor does not apply.
 
 A fix needing a behavior choice nobody has made — a new behavior, a UX
 choice, an asset, an architecture direction — is never guessed silently.
@@ -68,8 +71,8 @@ asking the owner under `--allow-ask`. Any other is carried as a
 **decision**.
 
 A fix that needs work not yet on main — the unbuilt part of a spec outside the run — is
-never improvised here: it is carried, its ledger note naming what it waits
-for, whatever `--allow-defer` says.
+never improvised here: it is carried, its `--why` naming what it waits for,
+whatever `--allow-defer` says.
 
 ## 3. How each ending is recorded
 
@@ -84,6 +87,11 @@ Each ending is a row in the task file's Findings table:
 
 A finding about the run itself rather than any file — a broken tool, a host
 failure — is the lead's to resolve; under `--allow-stop` it stops the run.
+
+A provider usage-limit error is never a finding: it pauses and resumes the run
+(`references/usage-guard.md`). A review lens it cost is re-dispatched into the same
+round, and only a lens that spent its 2 grants ends the round `review incomplete`,
+which the owner decides at landing (`references/landing-and-pr.md`).
 
 ## 4. Duplicates and follow-ups
 
@@ -107,25 +115,23 @@ a run fixes or resolves it. A carried finding becomes one note there,
 written by the review loop before the run's full verification
 (`code-review-fix-loop` Step 7,
 `.agents/rules/findings-go-in-decision-notes.md`). **One defect, one
-note:** before writing, the writer searches the pool over the
+note:** before `add`, the writer runs `carried_findings.py near` over the
 finding's files, and when a note for the same problem already exists it
 records the finding `carried` against that note's id and adds nothing —
-never a second note for a defect an earlier run already carried.
-*Standalone degradation: upstream reads and writes this pool with
-`carried_findings.py` (`near`, `add`, `remove`); here every read and write
-is a direct search, write, or deletion of the note files, keeping the same
-one-file-per-note shape.*
+never a second note for a defect an earlier run already carried. Every
+ledger read and write goes through one command — `.agents/scripts/carried_findings.py`,
+with its `near`, `closest`, `add`, and `remove` subcommands.
 
 **Pickup is automatic, in `/implement` and in `/spec` alike.** At run start
 the lead lists every note whose related files share a folder with a file
-the task list owns (`references/run-start.md`)
+the task list owns (`carried_findings.py near`, `references/run-start.md`)
 and records each as this run's own finding, held like any other for the fix
 wave, which gives it an ending under §1 and §2:
 
 - **already resolved** — fixed directly by an earlier change, or made moot
   by a change that removed or reshaped its code, or no longer reproducing:
   refused as `already resolved: <the tree fact>`, and the review loop
-  deletes the note; the
+  deletes the note (`carried_findings.py remove --id <note-id>`); the
   Findings row carries the tree fact into the pull request, so a reviewer
   can check the removal;
 - **still there and kept** — fixed by the fix-wave batch that owns its
@@ -138,3 +144,38 @@ change and gives each one ending (`.agents/skills/spec/SKILL.md` §3): taken
 on — the note stays until the build that delivers it deletes it — removed
 as already resolved or not real, with the tree fact named in its completion
 report, or left for a later run.
+
+## 6. The floor: a run never leaves the pool bigger
+
+A run closes at least as many carried notes as it opens. **Opened** is every
+note the run's review loop adds; a finding recorded against an existing note
+opens nothing. **Closed** is every note the run deletes: fixed in the fix
+wave, or refused as already resolved or not reproduced with the tree fact
+named. The floor is a lower bound, never a quota: §2 already fixes every
+defect in the run's own files and every note it picked up, and the floor
+adds notes only when that still leaves the pool bigger.
+
+The lead applies it once, during the review loop's judgment
+(`code-review-fix-loop` Step 3), after every finding has its place and
+before the fix batches are cut:
+
+1. Count the notes the round will open — the findings §2 carries that match
+   no existing note — and the picked-up notes it will close.
+2. When it opens more than it closes, the difference is the deficit. List
+   that many notes:
+   `python3 .agents/scripts/carried_findings.py --root <integration-worktree> closest --files <changed-file>... --count <deficit>`,
+   with every file the run's diff changes as `<changed-file>`.
+   `closest` lists defect notes whose related files lie outside the folders
+   of the files it is given, nearest first: the note sharing the longest
+   folder path with one of those files comes first, the older note on a tie.
+   Decision notes wait for the owner and are never listed.
+3. Add each listed note to the fix wave as a picked-up note, ended under §1,
+   §2 and §5 like any other. A listed note whose fix needs a behavior choice
+   nobody has made, or work not yet on main, stays as it is; rerun `closest`
+   with a count one higher and take the first note not yet judged, until
+   the deficit is covered or the list runs out.
+
+Findings the fix wave itself adds — a batch a third BLOCKED ends, a problem
+a fixer's notes record — are carried without a second wave. The pull request
+states the result as `Carried notes: opened <n>, closed <m>`, followed by
+the reason whenever `<n>` is larger than `<m>`.

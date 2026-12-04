@@ -1,0 +1,1 @@
+../../.agents/rules/a-field-must-earn-its-place.md

@@ -27,7 +27,7 @@ A fenced block is quoted or example text, so its lines are never document
 structure: they define no identifier (as a heading title, a bullet lead-in or a
 table first cell), they end no block of a definition that contains the fence, and
 they are otherwise ordinary text of whatever block holds them.
-`src.utils.markdown_fences` states what counts as a fence: what it reads and what it
+`agentic_workflows.markdown_fences` states what counts as a fence: what it reads and what it
 leaves unread.
 
 The identifier shape is structural rather than a list of known prefixes: a

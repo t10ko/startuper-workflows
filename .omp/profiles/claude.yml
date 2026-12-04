@@ -1,0 +1,7 @@
+# Claude run profile: omp --config .omp/profiles/claude.yml
+# Strong model for the main session and deep review, Sonnet for subagent work.
+modelRoles:
+  default: anthropic/claude-opus-5-5
+  task: anthropic/claude-sonnet-5-5
+  slow: anthropic/claude-opus-5-5
+  smol: anthropic/claude-sonnet-5-5

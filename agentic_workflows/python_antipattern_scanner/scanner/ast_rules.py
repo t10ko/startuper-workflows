@@ -26,7 +26,6 @@ from .support import append_rule_finding, line_evidence
 
 RAW_JSON_TYPE_NAMES = frozenset({"JSONDict", "JSONValue", "PrimitiveValue"})
 ANY_TYPE_NAMES = frozenset({"Any"})
-JSON_ALIAS_MODULES = frozenset({"src.types", "src.utils.json"})
 TYPING_MODULES = frozenset({"typing", "typing_extensions"})
 JSON_CONTAINER_NAMES = frozenset(
     {
@@ -70,11 +69,13 @@ def _parse_ast(content: str) -> ast.Module | None:
 def _collect_import_aliases(
     tree: ast.Module,
     canonical_names: frozenset[str],
-    modules: frozenset[str],
+    modules: frozenset[str] | None,
 ) -> set[str]:
     names = set(canonical_names)
     for node in ast.walk(tree):
-        if not isinstance(node, ast.ImportFrom) or node.module not in modules:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if modules is not None and node.module not in modules:
             continue
         for alias in node.names:
             if alias.name in canonical_names:
@@ -157,7 +158,7 @@ def _scan_annotation_rules(
     raw_json_names = _collect_import_aliases(
         tree,
         RAW_JSON_TYPE_NAMES,
-        JSON_ALIAS_MODULES,
+        None,
     )
     for lineno, annotation in _iter_annotation_contexts(tree):
         evidence = line_evidence(lines, lineno)
@@ -333,12 +334,7 @@ def _is_os_path_import(node: ast.AST) -> TypeGuard[ast.Import | ast.ImportFrom]:
 
 
 def _contains_path_file_call(node: ast.AST) -> bool:
-    """``Path(__file__)`` in whichever spelling the module writes it.
-
-    ``pathlib.Path(__file__)`` builds the identical path and is written in
-    this repository today, so matching only the bare name reported a clean
-    module for the one construction AGENTS.md section 6 bans by hand.
-    """
+    """``Path(__file__)`` in whichever spelling the module writes it."""
     for child in ast.walk(node):
         if not isinstance(child, ast.Call) or callee_name(child) != "Path":
             continue
@@ -383,7 +379,7 @@ def _is_naive_time_call(node: ast.Call, aliases: dict[str, str]) -> bool:
     any of them as a bare name -- the attribute form measured here is the
     only spelling the language admits. A receiver held in a variable
     (``clock = datetime`` then ``clock.now()``) has no static name and is not
-    reached, the same limit :mod:`src.utils.ast_callee` states for itself.
+    reached, the same limit :mod:`agentic_workflows.ast_callee` states for itself.
     """
     if not isinstance(node.func, ast.Attribute):
         return False
@@ -560,7 +556,7 @@ def _is_os_environ_update(node: ast.Call) -> bool:
     only, which is the only form that keeps the receiver this rule is about:
     it is a mapping method, so no import binds it as a bare name, and a copy
     held in a variable (``write = os.environ.update``) has no static callee
-    for :mod:`src.utils.ast_callee` to resolve either.
+    for :mod:`agentic_workflows.ast_callee` to resolve either.
     """
     return (
         isinstance(node.func, ast.Attribute)
@@ -574,25 +570,33 @@ def _is_os_environ_update(node: ast.Call) -> bool:
 _MONKEYPATCH_VERBS = frozenset({"setattr", "delattr"})
 
 
-def _is_internal_monkeypatch(node: ast.Call) -> bool:
-    """A patch of ``src.`` through any receiver, named or rebound.
+#: Common internal top-level package roots when `project_root` is not supplied.
+_COMMON_LOCAL_ROOTS = frozenset({"src", "app", "pkg", "lib", "agentic_workflows"})
+
+
+def _is_internal_target_string(target: str, project_root: Path | None) -> bool:
+    root_pkg, sep, _ = target.partition(".")
+    if not sep or not root_pkg:
+        return False
+    if root_pkg in _COMMON_LOCAL_ROOTS:
+        return True
+    if project_root is None:
+        return False
+    return (project_root / root_pkg).is_dir() or (
+        project_root / f"{root_pkg}.py"
+    ).is_file()
+
+
+def _is_internal_monkeypatch(node: ast.Call, project_root: Path | None) -> bool:
+    """A patch of an internal project module through any receiver, named or rebound.
 
     Keyed on the *target* rather than on a receiver spelled ``monkeypatch``:
-    the fixture's own ``with monkeypatch.context() as patched:`` rebinds it,
-    ``pytest.MonkeyPatch()`` never binds that name at all, and both spellings
-    are written in this suite today -- a rule reading the literal name
-    reported zero violations for every one of them. A dotted ``"src...."``
-    first argument is what makes the call a patch of internal code, and it
-    says so whatever the receiver is called.
+    ``with monkeypatch.context() as patched:`` and ``pytest.MonkeyPatch()``
+    both bind different receiver names, while a dotted internal-package first
+    argument marks an internal patch regardless of the receiver name.
 
-    **What this does not reach.** The builtin ``setattr(module, "name", x)``,
-    which patches internal code just as effectively but is written as a bare
-    name; resolving the callee would report every ordinary ``setattr`` in the
-    suite, so the receiver-form requirement stays and this spelling is met by
-    ``scripts/check_no_internal_monkeypatch.py`` instead, which tracks
-    receivers rather than guessing at them. A target passed as an object
-    rather than a dotted string is likewise outside this rule and inside that
-    gate's.
+    **What this does not reach.** The builtin ``setattr(module, "name", x)``
+    and object-form targets (where the first argument is not a dotted string).
     """
     if not isinstance(node.func, ast.Attribute):
         return False
@@ -600,7 +604,9 @@ def _is_internal_monkeypatch(node: ast.Call) -> bool:
         return False
     if not node.args or not isinstance(node.args[0], ast.Constant):
         return False
-    return isinstance(node.args[0].value, str) and node.args[0].value.startswith("src.")
+    return isinstance(node.args[0].value, str) and _is_internal_target_string(
+        node.args[0].value, project_root
+    )
 
 
 def _scan_test_scope_rules(
@@ -626,7 +632,7 @@ def _scan_test_scope_rules(
                 RULE_TEST_ENV_LEAKAGE,
                 line_evidence(lines, env_lineno),
             )
-        if isinstance(node, ast.Call) and _is_internal_monkeypatch(node):
+        if isinstance(node, ast.Call) and _is_internal_monkeypatch(node, project_root):
             append_rule_finding(
                 findings,
                 seen,

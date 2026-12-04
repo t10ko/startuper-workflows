@@ -9,7 +9,11 @@ from .jscpd_runner import (
 from .models import DuplicateCandidate, DuplicateOccurrence, DuplicationReport
 from .report_builder import parse_jscpd_report
 from .reporting import build_duplication_report, render_markdown_report
-from .scope import DEFAULT_MAX_SIBLINGS_PER_DIRECTORY, bounded_scan_paths
+from .scope import (
+    DEFAULT_MAX_SIBLINGS_PER_DIRECTORY,
+    bounded_scan_paths,
+    is_supported_scannable_path,
+)
 
 __all__ = [
     "DEFAULT_MAX_SIBLINGS_PER_DIRECTORY",
@@ -21,6 +25,7 @@ __all__ = [
     "DuplicationScanError",
     "bounded_scan_paths",
     "build_duplication_report",
+    "is_supported_scannable_path",
     "parse_jscpd_report",
     "render_markdown_report",
     "run_jscpd",

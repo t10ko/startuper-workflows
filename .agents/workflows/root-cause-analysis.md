@@ -5,8 +5,8 @@ description: Root-cause-analysis workflow — asks "why" repeatedly with evidenc
 # Root Cause Analysis Workflow
 
 Use this workflow when something went wrong — a bug, a test failure, an
-incident, or an autonomous iteration-loop run that misbehaved — and the cause
-is not yet understood.
+incident, or an autonomous loop run that misbehaved — and the cause is
+not yet understood.
 
 ## Core Rule
 
@@ -26,22 +26,12 @@ actionable, preventable, and fundamental — not a fixed number of iterations.
 2. **Gather evidence per problem**
    - Investigation means reading the error carefully, reproducing it if
      possible, checking recent changes, and tracing the data flow.
-   - Ralph-Loop evidence, conditionally: **if a Ralph-Loop state file exists
-     at `.claude/ralph-loop.local.md`**, treat it as an evidence source — it
-     is present only while the loop is still stuck or crashed (deleted on
-     clean exit). Read `iteration`, `max_iterations`,
-     `completion_promise`, and the original prompt from it, and locate the
-     session transcript it points at (the JSONL passed as `transcript_path`
-     to the loop plugin's Stop hook, or locatable via the state file's
-     `session_id`) — the closest thing such a plugin produces to a loop log.
-     **If the state file does not exist, skip this source entirely.**
-   - Either way, when a loop was involved, use git history and working-tree
-     diffs across the loop's iterations as primary evidence of what each
-     iteration actually changed — such loops rely on files and git history,
-     not fed-back output.
-   - Only pull in loop-specific sources when the problem
-     description or available state actually points to one; otherwise gather
-     evidence the normal way (logs, tests, error output, git history).
+   - When an autonomous run or loop state file (e.g., under `docs/runs/` or
+     a host loop state file) is involved, also inspect its state file, the
+     session transcript, and git history/diffs across iterations.
+   - Only pull in loop-specific sources when the problem description or
+     available state actually points to one; otherwise gather evidence the
+     normal way (logs, tests, error output, git history).
 
 3. **Fan out when 2+ independent problems are named**
    - Follow `.agents/AGENTS.md`'s Agent Orchestration section: dispatch one

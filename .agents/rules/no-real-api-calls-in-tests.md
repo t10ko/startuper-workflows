@@ -1,8 +1,13 @@
 ---
 trigger: glob
-globs: "tests/**/*.py"
+globs: "tests/**,test/**,**/__tests__/**,**/*.test.*,**/*.spec.*,**/*_test.*"
 paths:
-  - "tests/**/*.py"
+  - "tests/**"
+  - "test/**"
+  - "**/__tests__/**"
+  - "**/*.test.*"
+  - "**/*.spec.*"
+  - "**/*_test.*"
 ---
 # No Real API Calls in Tests
 
@@ -72,11 +77,10 @@ route/service actually does, not just what the test file literally imports.
 
 ## Existing infrastructure to reuse, not duplicate
 
-- Socket-level outbound-network guards and paid-provider-SDK guards (autouse
-  conftest fixtures) catch real calls made *synchronously within a test's own
-  body*. *Standalone degradation: upstream's `tests/conftest.py` ships these
-  guards; this repo's conftest does not yet — add them here before the first
-  test that can reach the network.*
+- Socket-level outbound-network guards and paid-provider-SDK guards (such as
+  autouse test-harness fixtures) catch real calls made *synchronously within a
+  test's own body*; add them to the project's test bootstrap before introducing
+  tests that can reach the network.
 - A live-test marker (e.g. `@pytest.mark.live_api`) plus an opt-in CLI flag
   (e.g. `--allow-live-api`) is the only sanctioned way to write an
   intentionally

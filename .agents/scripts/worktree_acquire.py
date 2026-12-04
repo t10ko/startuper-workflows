@@ -1,53 +1,21 @@
-"""Mediate every agent-worktree create/reuse/remove decision (REQ-007).
+"""Mediate every agent-worktree create/reuse/remove decision.
 
-The one script agents use to acquire, inspect, and release worktrees under
-`.agents.worktrees/`, enforcing the PER-RUN cap N from `.agents/config.toml`
-through the shared `agentic_workflows.worktree_capacity` module (REQ-008, revised
-2026-09-17): the cap counts ONLY worktrees leased to the calling run --
-identified by the required `--run <branch>` -- while other runs' worktrees,
-leased or not, never count and are never touched. The run's single
-integration worktree stays exempt, derived from the run-state record.
-
-Contract: `acquire` prints exactly one worktree path on stdout; exit 0
-succeeded, 1 was refused (actionable stderr naming your run's slots and
-holders, plus the next actions -- land or release one of YOUR holders),
-2 hit undecidable input and names it (missing `--run`, unparseable git
-output, missing config, unreadable or unpersistable ledger, a new branch
-whose run branch does not exist -- REQ-007 fail-closed).
-
-A NEW `--branch` starts at the run's own branch (`--run`), never at the main
-checkout's HEAD or at whatever a reused worktree has checked out; an existing
-`--branch` is attached to as-is. The run branch must therefore already exist
-whenever a new branch is created (run-start Step 0.5 creates it before any
-worktree is acquired); otherwise nothing is created and acquire exits 2.
-
-`acquire` NEVER removes a worktree: under the kernel-released
-`capacity_lock` (so a crashed holder cannot wedge the next acquirer) it
-counts the calling run's leases, refuses at N, else reuses an available
-lease-less worktree or creates one, and writes the lease -- nothing else.
-The ONLY destructive path is `release --name --run`: it refuses a worktree
-leased to another run (or to no run), and on the calling run's own dirty
-tree it commits the work to the branch before removing (REQ-013, gated by
-the shared `durability_decision` predicate, as is reuse's re-sync); a clean
-tree whose HEAD commit no branch holds refuses both destructive paths,
-naming the commit and its recovery (REQ-109). There
-is no timer and no renewal: a live holder is never auto-reclaimed; a
-resumed run reclaims its own stale holders via status -> release -> acquire.
-All paths are resolved from the repository root (git's main worktree),
-never from the process CWD, so the CLI and the hook find the same config
-and records from any directory.
+Acquire, inspect, and release worktrees under `.agents.worktrees/`, enforcing
+the PER-RUN cap N from `.agents.local.toml` / `.agents/config.toml` via
+`agentic_workflows.worktree_capacity`: the cap counts only worktrees leased
+to `--run <branch>`, while other runs' worktrees never count and are never
+touched, and the run's single integration worktree stays exempt from its
+run-state record.
 """
 
 from __future__ import annotations
 
 
 # --- standalone bootstrap -------------------------------------------------
-# This script may run from a consumer repo via symlink; resolve its real
-# location and put both the runtime root and the sibling-script directory on
-# sys.path before any agentic_workflows/sibling imports run.
 def _bootstrap() -> None:
     import sys as _sys
     from pathlib import Path as _Path
+
     here = _Path(__file__).resolve().parent
     for candidate in (here, *here.parents):
         if (candidate / "agentic_workflows" / "__init__.py").is_file():
@@ -71,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agentic_workflows.git_checkout_resolution import AGENT_WORKTREE_ROOT
+from agentic_workflows.git_push_authorization import FORCE_DELETABLE_BRANCH_PREFIXES
 from agentic_workflows.plan_run_paths import PLAN_RUNS_DIR
 from agentic_workflows.time import utc_now
 from agentic_workflows.worktree_capacity import (
@@ -93,10 +62,13 @@ from agentic_workflows.worktree_capacity import (
     run_git_worktree_list,
     store_leases,
 )
+from agentic_workflows.worktree_sweep import (
+    SweepResult,
+    format_kept,
+    format_removed,
+    sweep_stale_worktrees,
+)
 
-# The ledger and lock live under the agent-owned worktree root (the spec's
-# stated ledger home). They are files, and the cap counts only worktrees git
-# actually lists, so they never distort the count (REQ-008).
 LEDGER_FILENAME = Path("leases.json")
 LOCK_FILENAME = Path("acquire.lock")
 
@@ -132,7 +104,7 @@ def _git_toplevel() -> Path:
     if git_executable is None:
         raise WorktreeCapacityError(
             "git executable not found in PATH; cannot resolve the repository "
-            "root (fail closed, REQ-007)."
+            "root (fail closed)."
         )
     result = subprocess.run(
         [git_executable, "rev-parse", "--show-toplevel"],
@@ -144,7 +116,7 @@ def _git_toplevel() -> Path:
         raise WorktreeCapacityError(
             "cannot resolve the repository root from the current directory: "
             f"{result.stderr.strip() or 'not a git repository'} "
-            "(fail closed, REQ-007)."
+            "(fail closed)."
         )
     return Path(result.stdout.strip())
 
@@ -168,7 +140,7 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     if git_executable is None:
         raise WorktreeCapacityError(
             f"git executable not found in PATH; cannot run `git {args[0]}` "
-            "(fail closed, REQ-007)."
+            "(fail closed)."
         )
     return subprocess.run(
         [git_executable, *args], cwd=cwd, capture_output=True, text=True, check=False
@@ -176,9 +148,6 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _validate_name(name: str) -> None:
-    """Reject anything that is not one usable path segment, before it can
-    become a path operand -- including the lease ledger's own file names,
-    which a worktree must never be created at (fail closed, REQ-007)."""
     if (
         not name
         or name in _RESERVED_NAMES
@@ -189,7 +158,7 @@ def _validate_name(name: str) -> None:
         raise WorktreeCapacityError(
             f"worktree name {name!r} is not a single usable path segment under "
             f"{AGENT_WORKTREE_ROOT.as_posix()}; refusing to guess the target "
-            "path (fail closed, REQ-007)."
+            "path (fail closed)."
         )
     if name in (LEDGER_FILENAME.as_posix(), LOCK_FILENAME.as_posix()):
         raise WorktreeCapacityError(
@@ -197,34 +166,36 @@ def _validate_name(name: str) -> None:
             f"files under {AGENT_WORKTREE_ROOT.as_posix()} "
             f"({LEDGER_FILENAME.as_posix()}, {LOCK_FILENAME.as_posix()}): a "
             "worktree there would sit at the ledger path and wedge every "
-            "later acquire (fail closed, REQ-007)."
+            "later acquire (fail closed)."
         )
 
 
 def _validate_branch(context: _CliContext, branch: str) -> None:
-    """Gate the branch operand through git's own ref-format check before it
-    can become `git worktree add -b` input (fail closed, REQ-007)."""
+    """Gate the branch operand through git's ref-format check and workflow prefix."""
     checked = _git(context.repo_root, "check-ref-format", "--branch", branch)
     if checked.returncode != 0:
         raise WorktreeCapacityError(
             f"branch name {branch!r} was rejected by `git check-ref-format "
             f"--branch` ({checked.stderr.strip() or 'not a valid branch name'}); "
-            "refusing to pass it to git (fail closed, REQ-007)."
+            "refusing to pass it to git (fail closed)."
+        )
+    if not any(branch.startswith(prefix) for prefix in FORCE_DELETABLE_BRANCH_PREFIXES):
+        allowed = ", ".join(f"`{p}`" for p in FORCE_DELETABLE_BRANCH_PREFIXES)
+        raise WorktreeCapacityError(
+            f"branch name {branch!r} must start with one of {allowed} "
+            "(`agent/<slug>` for `/lean`, `/implement --lean`, and standalone "
+            "sessions; `plan/<run-slug>` or `sdd/<slug>` for recorded "
+            "`/implement` runs); refusing an unprefixed branch that push "
+            "authorization and `git branch -D` cleanup cannot manage "
+            "(fail closed)."
         )
 
 
 def _print_path(path: Path) -> None:
-    """The CLI's stdout contract: exactly one path, nothing else. `scripts/`
-    CLIs print their own contract output; `scripts/sdd_workspace.py` is the
-    precedent and documents the T201-exemption rationale."""
     print(path.as_posix())  # noqa: T201
 
 
 def _format_run_picture(view: RunCapacityView) -> str:
-    """The run-scoped slots/holders picture shared by the cap-full refusal
-    and `status --run`, so the two surfaces cannot diverge (F-02). Only the
-    calling run's holders appear: other runs' worktrees never count and are
-    never this run's to act on."""
     free = max(0, view.snapshot.max_concurrent - view.run_worktree_count)
     lines = [
         f"your run {view.run_id}: {view.run_worktree_count} of "
@@ -245,10 +216,6 @@ def _format_run_picture(view: RunCapacityView) -> str:
 def _format_inventory(
     snapshot: CapacitySnapshot, ledger: WorktreeLeaseLedger, *, agent_root: Path
 ) -> str:
-    """The global worktree inventory `status` prints without `--run`: every
-    agent-root worktree git lists, with its holder and owning run. Read-only
-    context for the per-run cap -- no verdict, since the cap counts one
-    run's leases, not this disk."""
     lines = [
         "agent worktrees (the cap N is per run; name your run with "
         "`status --run <branch>` for its slots):",
@@ -278,9 +245,6 @@ def _format_inventory(
 
 
 def _remove_worktree(context: _CliContext, worktree: Path) -> str | None:
-    """The bare `git worktree remove`, without --force: git re-verifies the
-    tree is clean at removal time. Returns None on success or a failure
-    note naming what went wrong."""
     removal = _git(context.repo_root, "worktree", "remove", worktree.as_posix())
     if removal.returncode != 0:
         return (
@@ -291,10 +255,6 @@ def _remove_worktree(context: _CliContext, worktree: Path) -> str | None:
 
 
 def _detached_head_note(worktree: Path) -> str | None:
-    """The durability commit's precondition: HEAD must name a branch. On a
-    detached HEAD the commit would land on no branch and become unreachable
-    at the next gc, so the caller must fail closed instead of satisfying the
-    durability refusal by committing."""
     current = _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")
     if current.returncode != 0:
         return f"cannot inspect {worktree.as_posix()}: {current.stderr.strip()}"
@@ -307,15 +267,6 @@ def _detached_head_note(worktree: Path) -> str | None:
 
 
 def _branch_reachable_head(worktree: Path) -> HeadProbe | str:
-    """One probe of HEAD -- commit and branch-reachability verdict together,
-    the record `durability_decision` consumes -- or the note naming why git
-    could not tell (the caller refuses a worktree it cannot inspect).
-
-    Reachability is defined over branch refs only -- `refs/heads/*` and
-    `refs/remotes/*`; tags do not hold a commit (REQ-109).
-    `rev-list --count <commit> --not --branches --remotes` is 0 exactly when
-    some branch contains the commit; one probe yields the record whole, so
-    the commit named in a refusal and its verdict cannot drift apart."""
     head = _git(worktree, "rev-parse", "HEAD")
     if head.returncode != 0:
         return head.stderr.strip()
@@ -330,14 +281,6 @@ def _branch_reachable_head(worktree: Path) -> HeadProbe | str:
 
 
 def _commit_uncommitted_work(worktree: Path, message: str) -> str | None:
-    """Stage and commit the worktree's uncommitted work to its own branch.
-    Returns None on success or a failure note naming what went wrong.
-
-    --no-verify: this durability commit routinely lands intentionally-red TDD
-    suites, which a repo's pre-commit pytest gate can never accept; green
-    landing stays enforced by the run's merge quick checks
-    (`.agents/skills/implement/references/build-loop.md`) and the landing
-    verify, not by this commit."""
     staged = _git(worktree, "add", "-A")
     if staged.returncode != 0:
         return (
@@ -367,26 +310,13 @@ def _branch_exists(context: _CliContext, branch: str) -> bool:
 def _branch_operands(
     context: _CliContext, branch: str, run_branch: str
 ) -> tuple[str, ...]:
-    """The trailing operands `git worktree add <path>` and `git checkout`
-    share. An existing branch is attached to as-is: the documented recovery
-    path re-creates a worktree from a group's retained branch (REQ-017), the
-    run's integration worktree attaches to the run branch run-start Step 0.5
-    already created, and `-b` fails on an existing branch -- acquire must
-    never be unable to re-attach. A NEW branch starts at the run's own branch
-    (run-start Step 1 item 1), never at the main checkout's HEAD or at
-    whatever a reused worktree has checked out. The start point is the fully
-    qualified `refs/heads/<run-branch>` -- the very ref verified to exist -- so
-    a same-named tag can never be resolved in its place. With no run branch
-    there is no start point, and falling back to HEAD is the defect: fail
-    closed (REQ-007)."""
     if _branch_exists(context, branch):
         return (branch,)
     if not _branch_exists(context, run_branch):
         raise WorktreeCapacityError(
             f"new branch {branch!r} must start at its run's branch, but run "
             f"branch {run_branch!r} does not exist; create the run branch "
-            "first (run-start Step 0.5 creates it before any worktree is "
-            "acquired), or correct --run (fail closed, REQ-007)."
+            "first, or correct --run (fail closed)."
         )
     return ("-b", branch, _local_branch_ref(run_branch))
 
@@ -394,11 +324,6 @@ def _branch_operands(
 def _create_worktree(
     context: _CliContext, target: Path, branch: str, run_branch: str
 ) -> str | None:
-    """Create the worktree in the guard-approved fully-substituted shape:
-    `git -C <main-checkout> worktree add <main-checkout>/.agents.worktrees/
-    <name> -b <branch> refs/heads/<run-branch>` for a new branch, or
-    `... <name> <branch>` when the branch already exists (see
-    `_branch_operands`)."""
     operands = _branch_operands(context, branch, run_branch)
     result = _git(context.repo_root, "worktree", "add", target.as_posix(), *operands)
     if result.returncode != 0:
@@ -412,21 +337,6 @@ def _create_worktree(
 def _reuse_worktree(
     context: _CliContext, entry: WorktreeEntry, branch: str, run_branch: str
 ) -> str | None:
-    """Bring an available (lease-less) worktree to the requested branch:
-    `checkout <branch>` for an existing one, else `checkout -b <branch>
-    refs/heads/<run-branch>` -- a new branch starts at the run's own branch,
-    never at the previous group's tip this worktree still has checked out (see
-    `_branch_operands`, decided FIRST so a missing run branch refuses before
-    anything is committed or moved). Re-sync is destructive reuse, so the
-    shared durability predicate gates it (REQ-013): its refusal is satisfied
-    by committing the uncommitted work to the worktree's own branch before
-    proceeding, never dropped -- unless HEAD is detached, where the commit
-    would orphan the work and the refusal stands (fail closed). The same
-    predicate refuses a CLEAN worktree whose HEAD commit no branch holds
-    (REQ-109): re-syncing it to another tip would orphan the commit, so the
-    refusal names it and the recovery instead. A HEAD git cannot report is
-    refused as a worktree that could not be inspected, never read as some
-    other branch to check out over."""
     worktree = entry.path
     operands = _branch_operands(context, branch, run_branch)
     status = _git(worktree, "status", "--porcelain")
@@ -442,8 +352,6 @@ def _reuse_worktree(
     )
     if not decision.allowed:
         if not bool(status.stdout.strip()):
-            # Clean but branch-less HEAD: the commit is the work, and the
-            # re-sync would orphan it -- no commit-then-proceed exists here.
             return f"cannot reuse {worktree.as_posix()}: {decision.reason}"
         detached = _detached_head_note(worktree)
         if detached is not None:
@@ -466,8 +374,6 @@ def _reuse_worktree(
 
 
 def _acquire_locked(context: _CliContext, args: argparse.Namespace) -> tuple[int, Path]:
-    """The count-decide-create critical section, already under the lock.
-    Returns (exit code, target path)."""
     target = context.agent_root / args.name
     resolved_target = resolve_fail_closed(target, description="--name worktree path")
     ledger = load_leases(context.ledger_path)
@@ -502,9 +408,6 @@ def _acquire_locked(context: _CliContext, args: argparse.Namespace) -> tuple[int
     if existing is not None:
         lease = leases_by_path.get(resolved_target)
         if lease is not None:
-            # Leases are exclusive -- across runs and within one: a leased
-            # worktree is never reused, and another run's worktree is never
-            # this run's to touch (REQ-008).
             if lease.run_id != args.run:
                 sys.stderr.write(
                     f"worktree acquire refused: {target.as_posix()} is held "
@@ -526,10 +429,6 @@ def _acquire_locked(context: _CliContext, args: argparse.Namespace) -> tuple[int
             snapshot.entries, records_dir=context.records_dir
         ).get(resolved_target)
         if owner is not None:
-            # The exemption derives from the owning run's own InProgress
-            # record, so a lease-less integration worktree is still that
-            # run's: re-syncing and re-leasing it here would deadlock the
-            # owning run's cap (REQ-008).
             sys.stderr.write(
                 f"worktree acquire refused: {target.as_posix()} is the "
                 f"integration worktree of run {owner} (its run record names "
@@ -564,17 +463,22 @@ def _acquire_locked(context: _CliContext, args: argparse.Namespace) -> tuple[int
     return 0, target
 
 
+def _sweep(context: _CliContext) -> SweepResult:
+    return sweep_stale_worktrees(
+        context.repo_root,
+        agent_root=context.agent_root,
+        ledger_path=context.ledger_path,
+    )
+
+
 def _cmd_acquire(args: argparse.Namespace) -> int:
     _validate_name(args.name)
     context = _resolve_context()
     _validate_branch(context, args.branch)
-    # The run identity is validated with the same git gate, BEFORE the lock
-    # and any side effect: an empty or whitespace-only --run would unbind
-    # the per-run cap and fail lease validation only after the worktree had
-    # been created or reused -- stranding a worktree no release could free
-    # (fail closed at the boundary, REQ-007).
     _validate_branch(context, args.run)
     with capacity_lock(context.lock_path):
+        if not args.authoring:
+            sys.stderr.write(format_removed(_sweep(context)))
         exit_code, target = _acquire_locked(context, args)
     if exit_code == 0:
         _print_path(target)
@@ -583,20 +487,20 @@ def _cmd_acquire(args: argparse.Namespace) -> int:
 
 def _cmd_status(args: argparse.Namespace) -> int:
     context = _resolve_context()
-    ledger = load_leases(context.ledger_path)
-    snapshot = capacity_snapshot(
-        context.repo_root,
-        config_path=context.config_path,
-        records_dir=context.records_dir,
-    )
+    with capacity_lock(context.lock_path):
+        sweep = _sweep(context)
+        ledger = load_leases(context.ledger_path)
+        snapshot = capacity_snapshot(
+            context.repo_root,
+            config_path=context.config_path,
+            records_dir=context.records_dir,
+        )
+    sweep_report = format_removed(sweep) + format_kept(sweep)
     if args.run is None:
-        # No run named: the global read-only inventory -- on-disk context for
-        # the one-time residue hygiene disposition (REQ-012), not any gate's
-        # predicate. The cap counts one run's leases, so a verdict without a
-        # run would be a guess; name the run for the per-run picture.
         sys.stdout.write(
             _format_inventory(snapshot, ledger, agent_root=context.agent_root)
         )
+        sys.stdout.write(sweep_report)
         return 0
     _validate_branch(context, args.run)
     view = run_capacity_view(
@@ -606,7 +510,34 @@ def _cmd_status(args: argparse.Namespace) -> int:
         agent_root=context.agent_root,
     )
     sys.stdout.write(_format_run_picture(view))
+    sys.stdout.write(sweep_report)
     return 0
+
+
+def _matches_landed_head(target: Path, branch: str, expected: str) -> bool:
+    return (
+        _git(target, "rev-parse", "HEAD").stdout.strip() == expected
+        and _git(target, "symbolic-ref", "--short", "HEAD").stdout.strip() == branch
+    )
+
+
+def _release_durability_error(target: Path, *, dirty: bool, leased: bool) -> str | None:
+    probed = _branch_reachable_head(target)
+    if isinstance(probed, str):
+        return f"cannot inspect {target.as_posix()}: {probed}"
+    decision = durability_decision(
+        "remove", has_uncommitted_work=dirty, head_probe=probed
+    )
+    if decision.allowed:
+        return None
+    if not leased or not dirty:
+        return f"{target.as_posix()}: {decision.reason}"
+    note = _detached_head_note(target) or _commit_uncommitted_work(
+        target, _RELEASE_COMMIT_MESSAGE
+    )
+    if note is not None:
+        return f"{target.as_posix()}: {decision.reason} {note}"
+    return None
 
 
 def _cmd_release(args: argparse.Namespace) -> int:
@@ -638,15 +569,17 @@ def _cmd_release(args: argparse.Namespace) -> int:
         }
         lease = leases_by_path.get(resolved_target)
         if lease is None:
-            sys.stderr.write(
-                f"worktree release refused: no lease on record for "
-                f"{target.as_posix()}; only a worktree your run leased can "
-                "be released.\n"
-            )
-            return 1
-        if lease.run_id != args.run:
-            # A slot is freed only by the run that owns the lease: another
-            # run's worktree is never this run's to remove (REQ-008).
+            owner = integration_exemption_owners(
+                entries, records_dir=context.records_dir
+            ).get(resolved_target)
+            if owner is not None and owner != args.run:
+                sys.stderr.write(
+                    f"worktree release refused: {target.as_posix()} is the "
+                    f"integration worktree of run {owner}; your run "
+                    f"({args.run}) never touches another run's worktree.\n"
+                )
+                return 1
+        elif lease.run_id != args.run:
             sys.stderr.write(
                 f"worktree release refused: {target.as_posix()} is held by "
                 f"run {lease.run_id}; your run ({args.run}) never touches "
@@ -660,52 +593,26 @@ def _cmd_release(args: argparse.Namespace) -> int:
                 f"{status.stderr.strip()}\n"
             )
             return 1
-        probed = _branch_reachable_head(target)
-        if isinstance(probed, str):
+        if args.landed_head and (
+            lease is None
+            or status.stdout
+            or not _matches_landed_head(target, args.run, args.landed_head)
+        ):
             sys.stderr.write(
-                f"worktree release refused: cannot inspect {target.as_posix()}: "
-                f"{probed}\n"
+                f"Landing retained {target}: dirty, moved, detached or unowned checkout.\n"
             )
             return 1
-        decision = durability_decision(
-            "remove",
-            has_uncommitted_work=bool(status.stdout.strip()),
-            head_probe=probed,
+        issue = _release_durability_error(
+            target, dirty=bool(status.stdout.strip()), leased=lease is not None
         )
-        if not decision.allowed:
-            if not bool(status.stdout.strip()):
-                # Clean but branch-less HEAD: the commit is the work, and the
-                # removal would discard it -- no commit-then-proceed exists
-                # here (REQ-109).
-                sys.stderr.write(
-                    f"worktree release refused: {target.as_posix()}: "
-                    f"{decision.reason}\n"
-                )
+        if issue is not None:
+            sys.stderr.write(f"worktree release refused: {issue}\n")
+            return 1
+        if args.landed_head:
+            note = _remove_worktree(context, target)
+            if note:
+                sys.stderr.write(f"worktree release refused: {target}: {note}\n")
                 return 1
-            # The shared predicate refused the bare removal; commit-then-
-            # proceed is the one legal way past it: the dirty work belongs
-            # to the calling run itself, so it is committed to the holder's
-            # branch first, never discarded (REQ-013). A detached HEAD fails
-            # closed instead: committing there would land the work on no
-            # branch, unreachable at the next gc.
-            detached = _detached_head_note(target)
-            if detached is not None:
-                sys.stderr.write(
-                    f"worktree release refused: {target.as_posix()}: "
-                    f"{decision.reason} {detached}\n"
-                )
-                return 1
-            committed = _commit_uncommitted_work(target, _RELEASE_COMMIT_MESSAGE)
-            if committed is not None:
-                sys.stderr.write(
-                    f"worktree release refused: {target.as_posix()}: "
-                    f"{decision.reason} {committed}\n"
-                )
-                return 1
-        # Drop the lease BEFORE removal: a persist failure after the removal
-        # would strand a lease `release` can never free (its worktree is
-        # gone), while this order leaves only the recoverable state the
-        # reuse path exists for -- a lease-less worktree (REQ-007).
         store_leases(
             context.ledger_path,
             WorktreeLeaseLedger(
@@ -716,7 +623,7 @@ def _cmd_release(args: argparse.Namespace) -> int:
                 }
             ),
         )
-        note = _remove_worktree(context, target)
+        note = None if args.landed_head else _remove_worktree(context, target)
         if note is not None:
             sys.stderr.write(f"worktree release refused: {target.as_posix()}: {note}\n")
             return 1
@@ -724,7 +631,7 @@ def _cmd_release(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="worktree_acquire",
         description=(
@@ -756,6 +663,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "leases only, the lease records this identity, and a new --branch "
         "starts here (this branch must already exist).",
     )
+    acquire_parser.add_argument(
+        "--authoring",
+        action="store_true",
+        help="Acquire the spec workspace without sweeping unrelated work.",
+    )
     status_parser = subparsers.add_parser(
         "status",
         help="Print the worktree picture (with --run: your run's slots).",
@@ -779,6 +691,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         help="The calling run's branch name; only your run's leases can be released.",
     )
+    release_parser.add_argument(
+        "--landed-head",
+        help="Release only a clean, leased checkout at this exact merged PR head.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
 
     try:
@@ -794,10 +715,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     except OSError as error:
-        # The lease ledger and the lock file are the decision's persisted
-        # state: a write or lock failure there (a read-only agent root, a
-        # full disk) is undecidable input too -- never a traceback, and in
-        # release never a removal whose lease could not be dropped.
         sys.stderr.write(
             f"worktree {args.command} could not persist the lease ledger or "
             f"lock file, failing closed: {error}\n"

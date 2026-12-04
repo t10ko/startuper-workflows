@@ -3,8 +3,23 @@ from __future__ import annotations
 from pathlib import Path
 
 _PYTHON_SUFFIXES = frozenset({".py"})
-_TS_SUFFIXES = frozenset({".ts", ".tsx"})
-_SUPPORTED_SUFFIX_FAMILIES = (_PYTHON_SUFFIXES, _TS_SUFFIXES)
+_JS_TS_SUFFIXES = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"})
+_GO_SUFFIXES = frozenset({".go"})
+_RUST_SUFFIXES = frozenset({".rs"})
+_JVM_SUFFIXES = frozenset({".java", ".kt", ".kts", ".scala"})
+_C_FAMILY_SUFFIXES = frozenset({".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".cs", ".swift"})
+_RUBY_SUFFIXES = frozenset({".rb"})
+_SHELL_SUFFIXES = frozenset({".sh", ".bash", ".zsh"})
+_SUPPORTED_SUFFIX_FAMILIES = (
+    _PYTHON_SUFFIXES,
+    _JS_TS_SUFFIXES,
+    _GO_SUFFIXES,
+    _RUST_SUFFIXES,
+    _JVM_SUFFIXES,
+    _C_FAMILY_SUFFIXES,
+    _RUBY_SUFFIXES,
+    _SHELL_SUFFIXES,
+)
 DEFAULT_MAX_SIBLINGS_PER_DIRECTORY = 5
 
 
@@ -13,6 +28,14 @@ def _suffix_family(suffix: str) -> frozenset[str] | None:
         if suffix in family:
             return family
     return None
+
+
+def is_supported_scannable_path(path: Path) -> bool:
+    """Is *path* something this scanner can scan: a directory, or a file
+    whose suffix belongs to one of the supported language families?"""
+    if path.is_dir():
+        return True
+    return path.is_file() and _suffix_family(path.suffix) is not None
 
 
 def _same_directory_siblings(
@@ -41,19 +64,8 @@ def bounded_scan_paths(
     *,
     max_siblings_per_directory: int = DEFAULT_MAX_SIBLINGS_PER_DIRECTORY,
 ) -> list[Path]:
-    """REQ-007: touched paths plus up to `max_siblings_per_directory`
-    most-recently-modified same-directory, same-language-family siblings
-    that are not themselves touched by the diff. Bounded, not whole-repo
-    and not touched-only -- a token scanner can only find duplication
-    among files it is actually given, so touched-files-only would make
-    this dimension structurally unable to catch duplication against
-    pre-existing, untouched code (the exact scenario it exists to catch).
-
-    Returns absolute, resolved, deduplicated, deterministically sorted
-    paths. `project_root` is resolved once up front so callers on a
-    filesystem with a symlinked temp root (e.g. macOS `/tmp` ->
-    `/private/tmp`) never hit a `relative_to()` mismatch downstream.
-    """
+    """Touched paths plus up to `max_siblings_per_directory` most-recently-modified
+    same-directory, same-language-family siblings not themselves touched by the diff."""
     resolved_root = project_root.resolve()
     resolved_touched = {
         (path if path.is_absolute() else resolved_root / path).resolve()

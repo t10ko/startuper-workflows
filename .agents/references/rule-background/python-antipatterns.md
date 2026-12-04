@@ -25,7 +25,7 @@ The incident, rationale, and detail behind `.agents/rules/python-antipatterns.md
 
 ## 3. Defensive String & Path Handling (Rule 4, 5, 13)
 **Symptoms:**
-- `str(path)` (always use `path.as_posix()`), `str(project_folder / "assets")`
+- `str(path)` (always use `path.as_posix()`), `str(project_root / "assets")`
 - `str(x or "")`, `Path(str(base))`, `str(choice.get("name", "")).lower()`
 - `if isinstance(path, str): ...` then constructing `Path(path)`
 - Excessive `if value.strip():` or `if (id and id.strip()):` inside business logic (masks loose boundary validation).
@@ -33,8 +33,8 @@ The incident, rationale, and detail behind `.agents/rules/python-antipatterns.md
 
 ## 3.1 Project Asset Path Relativity
 **Symptoms:**
-- `asset_path if asset_path.is_absolute() else project_folder / asset_path`
-- `if requirement.path.is_absolute(): ... else: project_folder / requirement.path`
+- `asset_path if asset_path.is_absolute() else project_root / asset_path`
+- `if requirement.path.is_absolute(): ... else: project_root / requirement.path`
 - Persisting discovered asset paths before normalizing them with a strict project-relative contract.
 **Why it's bad:** Accepting both absolute and relative project asset paths creates a dual contract. It leaks machine-specific paths into portable project data, forces defensive `is_absolute()` branches downstream, and hides the real producer that emitted the wrong shape.
 
@@ -132,8 +132,8 @@ Each section's complete principle and fix, moved here verbatim from the rule fil
 **Best Fix:** Use `path.as_posix()` only at conversion boundaries. Keep objects as `Path` or strong types until the system edge. Fix producers to return `Path` consistently. Use `pathlib` methods over string hacks.
 
 ### 3.1 Project Asset Path Relativity
-**Principle:** Project-owned asset paths MUST be project-relative everywhere they are stored, passed through domain DTOs, exposed to LLM/HITL/API contracts, or written to manifests. Only `project_folder` is absolute. Absolute filesystem paths are allowed only as ephemeral runtime IO values after resolving a relative project path against `project_folder`.
-**Best Fix:** Normalize or reject at the boundary. Persist and pass project assets as relative `Path` values rooted at `project_folder`; resolve to absolute paths exactly at the filesystem IO boundary. If an external import source must be absolute, model it as a separate source-path field rather than overloading a project asset field.
+**Principle:** Project-owned asset paths MUST be project-relative everywhere they are stored, passed through domain DTOs, exposed to LLM/HITL/API contracts, or written to manifests. Only the project root is absolute. Absolute filesystem paths are allowed only as ephemeral runtime IO values after resolving a relative project path against the project root.
+**Best Fix:** Normalize or reject at the boundary. Persist and pass project assets as relative `Path` values rooted at the project root; resolve to absolute paths exactly at the filesystem IO boundary. If an external import source must be absolute, model it as a separate source-path field rather than overloading a project asset field.
 
 ### 4. Loose Type Placeholders (Rule 11, 12)
 **Fix:** Define structure at the first boundary (parsing/deserialization) and pass precise types. Prefer Pydantic `BaseModel` over `TypedDict` for its superior validation, runtime checks, and metadata access. `json.JSONValue` is a last resort — valid only at the raw deserialization boundary (the output of `json.loads()` before shape validation). Never pass `JSONValue` into business logic; it requires constant `isinstance` narrowing and defeats static analysis just as `Any` does. `JSONDict` and `dict[str, object]` are not interchangeable: keep `JSONDict` or a named alias at true raw JSON/transport boundaries, and use DTO/domain models everywhere else. **Rule 4.1: If it's in logic, it's not a JSONValue. Rule 4.2: Replacing JSONDict with dict[str, object] is always a regression.**
@@ -163,7 +163,6 @@ Do not add raw `object` pre-validators when Pydantic field types already enforce
 **Principle:** Prompt prose belongs in `.md` prompt files, not Python source. Prompt `.md` files must be loaded via the project's canonical prompt-loading utility, never via ad-hoc `pathlib` path construction.
 **Mistake Repeated:** Embedding long-lived system messages, runtime instructions, reviewer instructions, or retry-feedback templates directly inside agent initialization or Python business logic.
 **Best Fix:** Move static prose to a `prompts/<name>.md` file beside the agent that owns it, and load it through the project's canonical prompt-loading utility, with template substitution for `{variable}` placeholders. Never construct the `prompts/` path by hand in production code.
-*Standalone degradation: upstream ships that utility (`agentic_workflows.prompts.load_prompt` + `PromptTemplate`); this repo has no such module yet — keep the prose in `.md` files and never inline it.*
 
 ### 12. The "Fat Model" / Optional Overload (Rule 24)
 **Principle:** A model should represent a single, clear state or concept. If a model has many mutually exclusive optional fields, it is masking multiple distinct types.
@@ -179,7 +178,7 @@ Do not add raw `object` pre-validators when Pydantic field types already enforce
 
 ### 15. SDK Schema Guessing (Rule 27)
 **Principle:** Never guess the shape of a third-party SDK dictionary payload.
-**Best Fix:** Introspect the SDK natively before hardcoding any literal dictionary shapes: write a scratch script under `verify/` that prints `inspect.getsource(ExternalModel)` and run it with `python3 verify/<script>.py` (`.agents/rules/auto-skills.md` forbids `python -c`). Map strictly to the discovered Pydantic/TypedDict fields.
+**Best Fix:** Introspect the SDK natively before hardcoding any literal dictionary shapes: write a small scratch script under `verify/` that prints `inspect.getsource(ExternalModel)` and run it with `python3 verify/<script>.py` (clean it up afterwards). Map strictly to the discovered Pydantic/TypedDict fields.
 
 ### 16. The "Patch and Stop" / Incomplete Scope Remediation (Rule 28) [Repeated: 2 times]
 **Principle:** If you find one instance of an antipattern, assume there are more in the same file.

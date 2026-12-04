@@ -1,8 +1,21 @@
 ---
 trigger: glob
-globs: "agentic_workflows/**"
+globs: "**/*.py,**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.go,**/*.rs,**/*.java,**/*.kt,**/*.rb,**/*.swift,**/*.c,**/*.cpp,**/*.cs"
 paths:
-  - "agentic_workflows/**"
+  - "**/*.py"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.go"
+  - "**/*.rs"
+  - "**/*.java"
+  - "**/*.kt"
+  - "**/*.rb"
+  - "**/*.swift"
+  - "**/*.c"
+  - "**/*.cpp"
+  - "**/*.cs"
 ---
 
 # LLM Tool Output Validation Pattern

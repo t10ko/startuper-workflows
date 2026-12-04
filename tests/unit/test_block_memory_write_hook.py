@@ -35,7 +35,7 @@ def test_auto_memory_write_is_blocked_with_consent_guidance(
     payload = json.dumps(
         {
             "tool_input": {
-                "file_path": "/Users/x/.claude/projects/-Users-x-dev-vc/memory/f.md"
+                "file_path": "/Users/x/.claude/projects/-Users-x-dev-example-project/memory/f.md"
             }
         }
     )

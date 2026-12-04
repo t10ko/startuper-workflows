@@ -1,0 +1,7 @@
+# Z.ai run profile: omp --config .omp/profiles/zai.yml
+# Strong model for the main session and deep review, Flash for subagent work.
+modelRoles:
+  default: zai/glm-5.3
+  task: zai/glm-5.3-flash
+  slow: zai/glm-5.3
+  smol: zai/glm-5.3-flash

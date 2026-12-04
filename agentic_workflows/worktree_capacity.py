@@ -49,6 +49,7 @@ from agentic_workflows.file_io import write_text_atomic
 from agentic_workflows.git_checkout_resolution import (
     AGENT_WORKTREE_ROOT,
     RESOLUTION_FAILURES,
+    resolve_decidable,
 )
 from agentic_workflows.plan_run_paths import PLAN_RUNS_DIR
 from agentic_workflows.plan_run_state import parse_plan_run_state
@@ -273,7 +274,7 @@ def resolve_fail_closed(path: Path, *, description: str) -> Path:
     naming the input keeps the contract true: the CLI maps it to exit 2 and
     the hook denies instead of crashing (fail closed, REQ-007)."""
     try:
-        return path.resolve()
+        return resolve_decidable(path)
     except RESOLUTION_FAILURES as error:
         raise WorktreeCapacityError(
             f"cannot resolve the {description} {path.as_posix()!r}: {error}"

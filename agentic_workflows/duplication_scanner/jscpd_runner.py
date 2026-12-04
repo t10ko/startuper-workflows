@@ -31,15 +31,13 @@ def run_jscpd(
     min_lines: int = DEFAULT_MIN_LINES,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> Path:
-    """Run `npx jscpd` (resolved against `npx_cwd`'s local devDependency,
-    i.e. `src-ui/`, per `src-ui/package.json`) over scan_paths, writing
-    `jscpd-report.json` under output_dir. Returns the path to that report.
+    """Run `npx jscpd` (resolved from `npx_cwd` or PATH) over scan_paths,
+    writing `jscpd-report.json` under output_dir. Returns the path to that report.
 
     Never lets a missing binary, non-zero exit, missing report, or hung
     process escape as an unhandled crash -- always raises
-    DuplicationScanError instead (REQ-005/REQ-014; Q-002's residual risk
-    of no fixed timeout budget is resolved here with a documented
-    `timeout` default, overridable by the caller)."""
+    DuplicationScanError instead, with a documented `timeout` default
+    overridable by the caller."""
     if not scan_paths:
         raise DuplicationScanError("No paths to scan for duplication.")
 

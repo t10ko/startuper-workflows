@@ -24,7 +24,7 @@ with the file-writing tool and run that file instead of embedding it inline.
 ## Agent-owned worktrees: a third relaxation tier
 
 <!-- BEGIN GENERATED: git-state-scope -->
-<!-- Rendered from agentic_workflows/git_state_scope.py — never hand-edit this block. tests/unit/test_git_state_scope.py fails on any drift from the declaration. *Standalone degradation: upstream regenerates this block with scripts/render_git_state_scope_block.py; this repo has no renderer, so update the declaration and this block together.* -->
+<!-- Rendered from agentic_workflows/git_state_scope.py by .agents/scripts/render_git_state_scope_block.py; regenerate with `python3 .agents/scripts/render_git_state_scope_block.py --apply` — never hand-edit this block. tests/unit/test_git_state_scope_block.py fails on any drift from the declaration. -->
 
 What each `git` subcommand touches, declared once in code. The classification
 covers subcommands only — never flags or operand shapes — and a subcommand with
@@ -47,9 +47,10 @@ never re-stated: it is exactly the worktree-local members above.
 <!-- END GENERATED: git-state-scope -->
 
 Two location-based relaxations already exist below: the main checkout (the
-base rules), and any linked worktree, which relaxes `--no-verify` and
-`git commit` only (via `_cwd_is_linked_worktree` — see their own sections
-further down). A third, narrower tier sits on top of those: an
+base rules), and any linked worktree, which relaxes `--no-verify` only (via
+`_acts_on_a_linked_worktree` — see its own section further down). `git commit`
+is judged by the checked-out branch instead, not by the kind of checkout — see
+its section. A third, narrower tier sits on top of those: an
 **agent-owned worktree** is a direct child of
 `<main checkout>/.agents.worktrees/`. Inside one, exactly the subcommands
 the block above classifies as worktree-local are fully unblocked regardless
@@ -68,8 +69,8 @@ happens in the main checkout or in a non-agent-owned linked worktree.
 
 The worktree-local check (the members the block above classifies
 worktree-local) resolves
-`-C`/`--git-dir`/`--work-tree` the same way `git commit`'s linked-worktree
-check already does (see that section below): authorization follows the
+`-C`/`--git-dir`/`--work-tree` the same way `git commit`'s branch check
+already does (see that section below): authorization follows the
 *effective* checkout location, not the literal `cwd`, in both directions.
 `git -C .agents.worktrees/x reset --hard` run from the main checkout is
 authorized; `git -C <main-checkout> reset --hard` run with the session's own
@@ -77,9 +78,10 @@ authorized; `git -C <main-checkout> reset --hard` run with the session's own
 location it resolves to is the main checkout, not the worktree — the same
 bypass `git commit`'s `-C` handling already closes, applied to this tier.
 
-`--no-verify` and `git commit` are untouched by this tier: they keep their
-existing, broader "any linked worktree" predicate. Do not conflate the two —
-an agent-owned worktree is strictly narrower than "any linked worktree."
+`--no-verify` and `git commit` are untouched by this tier: `--no-verify` keeps
+its existing, broader "any linked worktree" predicate and `git commit` keeps
+its branch predicate. Do not conflate the predicates — an agent-owned worktree
+is strictly narrower than "any linked worktree."
 
 The full rule — the exact root-directory test, the honest "guardrail, not a
 security boundary" framing, and its known gaps — lives in
@@ -89,28 +91,41 @@ file is deliberately excluded — see `.agents/rules/README.md`'s "Claude Code
 projection" section): a new *permission* only changes behavior if an agent
 actually reads it, unlike a prohibition a live hook enforces regardless.
 
-## `cwd` is a snapshot, not tracked shell state
+## The guard judges the `cwd` before the command, moved only by a plain `cd <dir> &&`
 
-Every location-based relaxation in this file — `--no-verify`, `git commit`
-from a linked worktree, and the whole agent-owned-worktree tier above — is
-keyed on one `cwd` value: the shell's working directory *before* the
-command runs, exactly as `PreToolUse` reports it. This is a deliberate
-design point, not a bug: the guard does not model `cd`. A `cd` inside the
-very command being evaluated has not happened yet from the guard's point of
-view, so it changes nothing — this is the mistake every agent hits first:
+Every location-based relaxation in this file — `--no-verify` from a linked
+worktree, `git commit` off `main`, and the whole agent-owned-worktree tier
+above — is keyed on one directory: the shell's working directory *before* the
+command runs, exactly as `PreToolUse` reports it, moved only by the `cd` forms
+below. The guard reads the `cd` segments that come before the git command in
+the same call (`_guaranteed_cwd` in `agentic_workflows/git_write_guard.py`):
 
-```bash
-cd .agents.worktrees/my-group && git reset --hard    # BLOCKED — still
-                                                       # evaluated against
-                                                       # the pre-command cwd
-```
+- **Followed:** a plain two-word `cd <dir>` joined to the next segment by `&&`
+  (or first in the call). A relative `<dir>` resolves against the reported
+  `cwd`, an absolute one replaces it, and several such `cd`s apply in order.
+- **Ignored:** a `cd` joined by `||`. It runs only after the previous command
+  failed, so the shell stayed where it was.
+- **Directory unknown:** a `cd` joined by `;`, `|`, `&` or a parenthesis, and
+  every other `cd` spelling (`builtin cd`, `cd -L x`, a bare `cd`). Its effect
+  cannot be read from the command, so the git command is judged with no known
+  directory: no location-based relaxation applies, and a command that needs
+  one is blocked.
 
-Two forms work instead. Prefer the first — it does not depend on any shell
-state persisting between tool calls:
+The guard sees nothing else of the shell. A `cd` made in an earlier tool call
+counts only when the session's working directory persists between the calls.
+
+Three ways aim a command at a worktree. Prefer the first — it does not depend
+on `cd` handling or on any shell state persisting between tool calls:
 
 ```bash
 git -C .agents.worktrees/my-group reset --hard        # recommended: works
                                                         # regardless of cwd
+```
+
+```bash
+cd .agents.worktrees/my-group && git reset --hard     # allowed: the guard
+                                                        # follows this `cd` and
+                                                        # judges the command there
 ```
 
 ```bash
@@ -119,19 +134,20 @@ git reset --hard                # a separate, later call — now the reported
                                  # cwd really is the worktree
 ```
 
-The second form only works when the session's actual working directory
+The third form only works when the session's actual working directory
 persists between the two calls.
 
 **`-C` is proven for `--no-verify` too, settled, not a work in progress.**
-`--no-verify` and `git commit` now share one predicate for resolving the
-effective checkout location — the same `-C`/`--git-dir`/`--work-tree`
-resolution `git commit`'s own check has always used (see that section
-below) — so the two cannot drift apart from each other again. Measured
-directly against the guard:
+`--no-verify` and `git commit` resolve the effective checkout location through
+one function — the same `-C`/`--git-dir`/`--work-tree` resolution `git commit`'s
+own check has always used (see that section below) — so the two cannot
+disagree about which checkout a command acts on, though each then asks its own
+question of it (linked worktree, or checked-out branch). Measured directly
+against the guard:
 
 ```bash
-git -C <linked worktree> commit --no-verify -m x   # cwd = main checkout -> allowed
-git -C <main checkout>   commit --no-verify -m x   # cwd = worktree      -> blocked
+git -C <linked worktree> commit --no-verify -m "wip: checkpoint"  # cwd = main checkout -> allowed
+git -C <main checkout>   commit --no-verify -m "wip: checkpoint"  # cwd = worktree      -> blocked
 ```
 
 The second line is the one that matters: aiming `-C` at the main checkout
@@ -144,8 +160,7 @@ the recommended idiom for every location-based check in this file,
 ## `-C`, `--git-dir`, and `--work-tree` resolve identically — what differs is what they name
 
 All three options are resolved by the same code path — there is no
-per-flag exception, and this resolution logic predates this whole change;
-it has always worked this way. What differs is what *kind* of path each
+per-flag exception. What differs is what *kind* of path each
 option names, and which working tree ends up owning it once the guard
 walks up from there looking for the nearest `.git` entry:
 
@@ -166,12 +181,12 @@ file, not the main checkout's internal copy of its metadata) — not the
 metadata directory backing it.
 
 This table explains resolution of the *checkout location* used by
-`--no-verify`, `git commit`, and the relaxed-subcommand tier above. A
-`worktree add`/`worktree remove --force` `<path>` *operand* is a related
-but separate concern — see the worked example under "Blocked patterns"
-below for how `-C` interacts with that operand specifically, and the
-important "anywhere inside the repository, not anywhere" qualifier that
-applies to both.
+`--no-verify`, `git commit`'s branch check, and the relaxed-subcommand tier above. A
+`worktree remove --force` `<path>` *operand* is a related but separate
+concern — see the worked example under "Blocked patterns" below for how
+`-C` interacts with that operand specifically, and the important "anywhere
+inside the repository, not anywhere" qualifier that applies to both. A raw
+`worktree add` has no operand rule: it is denied whatever its `<path>`.
 
 ## Always blocked, regardless of flags
 
@@ -191,16 +206,14 @@ applies to both.
 `git checkout` (ref switch, path-based discard, `-b` create+switch, detached
 HEAD), `git switch`, and `git update-index` were on this list too until the
 agent-owned-worktree tier above began carving out the subcommands the
-generated block there classifies as worktree-local. `git bisect` was carved
-out by that tier as well and is back on this list in every tier since its
-scope came back unverified — the block's unverified entries are relaxed
-nowhere. Outside an agent-owned worktree everything on this list remains
-blocked exactly as before. `send-pack` and
-`config` are not the only subcommands with no location-based exception —
-`reflog expire`/`delete`, `gc --aggressive`/`--prune`, and blocked `remote`
-writes (below) have none either; they simply belong to a different section
-because each is a flag-gated *pattern* rather than a subcommand blocked in
-full regardless of flags, which is what this section's heading describes.
+generated block there classifies as worktree-local. `git bisect` stays on this
+list in every tier since its scope is unverified — the block's unverified
+entries are relaxed nowhere. Outside an agent-owned worktree everything on this
+list remains blocked. `send-pack` and `config` are not the only subcommands
+with no location-based exception — `reflog expire`/`delete`,
+`gc --aggressive`/`--prune`, and blocked `remote` writes (below) have none
+either; they simply belong to a different section because each is a flag-gated
+*pattern* rather than a subcommand blocked in full regardless of flags.
 
 ## Blocked patterns (subcommand otherwise allowed)
 
@@ -220,9 +233,9 @@ their own bullets below.
   `git worktree remove --force`/`-f`
   - Exceptions: `git add -f` and `git rebase -f`/`--force-rebase` stay allowed.
   - `git branch -D` is additionally allowed when every branch-name operand
-    starts with `sdd/` or `plan/` — the two prefixes the build workflow
-    owns — regardless of where the command runs from. A mixed
-    invocation naming even one non-`sdd/`/`plan/` branch is still blocked.
+    starts with `sdd/`, `plan/` or `agent/` — the build workflow's two
+    prefixes and the agent-session prefix — regardless of where the command runs from. A mixed
+    invocation naming even one other branch is still blocked.
   - `git worktree remove --force`/`-f` is additionally allowed when its
     `<path>` operand resolves to an agent-owned worktree (parent exactly
     `<main checkout>/.agents.worktrees`) — the *resolved* target decides,
@@ -239,8 +252,8 @@ their own bullets below.
     the same string is authorized from one `cwd` and blocked from another.
     `-C <dir>` moves that resolution base — a relative operand then
     resolves against `<dir>` instead of the session's actual `cwd` — and
-    this now works for `worktree add`/`worktree remove --force` too, the
-    same as it already did for `--no-verify`/`commit`/the relaxed-subcommand
+    works for `worktree remove --force` too, the
+    same as it does for `--no-verify`/`commit`/the relaxed-subcommand
     tier. `--git-dir` and `--work-tree` do **not** move this base, since
     neither changes git's working directory: a relative operand alongside
     either of those still resolves against wherever the session actually
@@ -256,10 +269,7 @@ their own bullets below.
     ownership test at some other repository's `.agents.worktrees` entirely
     — but the consequence is that a shell sitting outside this repository
     can never establish which checkout is "the" main one, so every worktree
-    command fails closed there regardless of how the path is written. The
-    first two lines above both succeed with the session standing anywhere
-    inside this repository (the main checkout or any worktree); none of
-    that changes if the session is standing outside it entirely.
+    command fails closed there regardless of how the path is written.
 - `git tag -d`/`--delete` need no force flag and carry the same
   every-tier denial as `git tag -f`/`--force` in the force-flag family
   above: one tag name is shared by every worktree, and deleting it
@@ -294,11 +304,13 @@ entry back off the stack is denied in every tier unless it names that
 entry's explicit commit hash: `git stash pop` in every spelling, `git
 stash apply`/`git stash branch` given a stack position (`stash@{n}`,
 `refs/stash`, bare `stash`) or no stash operand, and `git stash drop`/
-`git stash clear` outright. With every positional take-back denied, no
-agent-issued command can shrink the stack: it grows until a human prunes
-it, and that pruning is a human action performed outside the tool layer —
-a known consequence of the identity rule, not a surprise to discover
-after the stack has grown.
+`git stash clear` outright. The one way an agent shrinks the stack is
+`python3 .agents/scripts/agent_stash.py drop <commit>`: git drops only by
+position, never by hash, so the script finds the entry by its commit hash,
+refuses any entry whose message does not start `agent/`, and drops it by the
+position it holds at that moment. Save such an entry with
+`python3 .agents/scripts/agent_stash.py save --tag <tag>`, which stores it as
+`agent/<tag>` and prints its hash. Every other entry is pruned by a human.
 
 The hash a permitted take-back names has to come from somewhere, and the
 only race-free place to get it is the save itself. `git stash create` is
@@ -320,12 +332,12 @@ agent's save and any later `git stash list` renumbers every entry, so
 `stash@{0}` may already be someone else's work — but a hash names an
 immutable commit no renumbering can redirect. Recovery by identity, `git
 stash apply <hash>` or `git stash branch <name> <hash>`, removes nothing
-from the stack (measured), so the entry stays for whoever else needs it.
+from the stack, so the entry stays for whoever else needs it.
 
 ## The commit gate's set-aside: unstaged edits live in a machine-wide cache while hooks run
 
-Every `git commit` hands the working tree to pre-commit first, and
-pre-commit clears unstaged changes for the hooks' duration: it writes
+Every `git commit` hands the working tree to pre-commit first (when configured),
+and pre-commit clears unstaged changes for the hooks' duration: it writes
 the unstaged diff (`git diff-index --binary`, working tree against the
 index) to `~/.cache/pre-commit/patch<ts>-<pid>` (or `$PRE_COMMIT_HOME`
 when set), reverts the working tree to the index (`git checkout -- .`),
@@ -353,17 +365,24 @@ The convention that avoids the loss entirely: stage everything a
 commit is meant to carry before issuing the commit. Loss-mode twin:
 `.agents/rules/agent-worktrees.md`'s killed-commit section.
 
-## `--no-verify`: blocked in the main checkout, allowed in linked worktrees
+## `--no-verify` and `-n`: blocked in the main checkout, allowed in linked worktrees only for intermediate checkpoints
 
 - From the main checkout's working directory, `--no-verify` anywhere in a
-  git invocation is still blocked unconditionally, regardless of subcommand.
-- From a linked git worktree (e.g. an isolated `.claude/worktrees/agent-*`
-  sandbox), `--no-verify` is allowed on the same terms as any other
-  currently-unblocked pattern: it does not by itself make an otherwise-safe
-  command dangerous. It does not relax any *other* blocked pattern — e.g.
-  `git checkout --no-verify` is still blocked because `checkout` is always
-  blocked, and `git reset --hard --no-verify` is still blocked because of
-  `--hard`.
+  git invocation (and `-n` on `git commit`) is blocked unconditionally,
+  regardless of subcommand.
+- `SKIP=...` / `PRE_COMMIT_ALLOW_NO_CONFIG=...` and `git -c core.hooksPath=...`
+  on `git commit` are blocked in every checkout, including linked worktrees.
+- From a linked git worktree, `git commit` with `--no-verify` or `-n` is
+  allowed **only** for intermediate checkpoint commits whose `-m`/`--message`
+  subject starts with `wip:`, `test(red):`, or `worktree-acquire:`. Any final
+  commit message (such as `feat:`, `fix:`, `refactor:`, `test:`) or an
+  `--amend --no-verify` without a checkpoint `-m` subject is blocked, because
+  a subagent's final commit must run without `--no-verify` and pass the
+  commit gate. Both `.agents/scripts/implement_run.py merge` and `git push` on a
+  session branch refuse a branch whose `HEAD` commit is still a checkpoint.
+  It does not relax any *other* blocked pattern — e.g. `git checkout
+  --no-verify` is still blocked because `checkout` is always blocked, and
+  `git reset --hard --no-verify` is still blocked because of `--hard`.
 - Detection is not a hardcoded path check. The hook resolves the *effective*
   checkout location — the session's `cwd`, or the location named by a
   `-C`/`--git-dir`/`--work-tree` override when the invocation carries one,
@@ -373,44 +392,56 @@ commit is meant to carry before issuing the commit. Loss-mode twin:
   main checkout's `.git` is a real directory. If that location is missing,
   unreadable, or not inside any git worktree, the guard fails closed and
   blocks `--no-verify` as before.
-- The effective location is a snapshot taken before the command runs, not
-  something the guard derives by tracking `cd` inside the command itself —
-  see "`cwd` is a snapshot, not tracked shell state" below for the exact
-  mechanics and the reliable `-C` form, proven for this check too.
+- The effective location is the `cwd` as it stands before the command runs,
+  moved only by a plain `cd <dir> &&` ahead of the command in the same call —
+  see "The guard judges the `cwd` before the command, moved only by a plain
+  `cd <dir> &&`" above for the exact mechanics and the reliable `-C` form,
+  proven for this check too.
 
-## `git commit` on the main checkout: always blocked
+## `git commit` on `main`: always blocked
 
-- `git commit` (plain or `--amend`) is blocked unconditionally from the main
-  checkout, for every agent-issued invocation, regardless of any run-state
-  file. This exists so any agent's work always lands as an uncommitted
-  working-tree diff for the human to review and commit themselves — no
-  agent commits from the main checkout, ever.
-- From a linked git worktree, `git commit` is unaffected by this rule and
-  remains fully permitted — per-task commits inside an isolated worktree
-  (e.g. a parallel-sdd group's sandbox) are exactly what that mechanism
-  relies on and are never blocked by this rule.
+- `git commit` (plain or `--amend`) is blocked for every agent-issued
+  invocation whose checkout has the `main` branch checked out, regardless of
+  any run-state file and of whether that checkout is the main checkout or a
+  linked worktree. Changes reach main through a PR. The owner may also
+  authorize the guarded landing workflow under `.agents/rules/github-pr-cli.md`.
+- On any other branch, `git commit` is permitted in the main checkout and in
+  every linked worktree alike — per-task commits inside an isolated worktree
+  (e.g. a build group's sandbox) and commits on a feature branch in
+  the main checkout are both exactly what this rule leaves open. A detached
+  HEAD moves no branch, so a commit on one is not blocked either.
+- The branch is read straight off disk, never by running `git`: the `HEAD`
+  file of the checkout's git dir (a linked worktree's lives under
+  `<main>/.git/worktrees/<name>/`, named by its `.git` pointer file). Only the
+  exact branch `main` is blocked; `main-fix` or `feature/main` are not.
 - The effective checkout location this rule evaluates is not raw `cwd`
   alone: if the invocation's top-level options include `-C <path>`,
   `--git-dir=<path>`/`--git-dir <path>`, or
   `--work-tree=<path>`/`--work-tree <path>`, that path (resolved against
-  `cwd` if relative) is used instead. This closes a bypass where `git -C
-  <main-checkout> commit` run with `cwd` set to a worktree would otherwise
-  evaluate the linked-worktree check against the worktree and skip this
-  block entirely while the commit lands in the main checkout anyway.
-- If `cwd` is missing, unreadable, or the effective checkout location can't
-  be resolved to a linked worktree at all, the guard fails closed and
-  blocks the commit — same fail-closed posture as the `--no-verify` rule
-  above.
+  `cwd` if relative) is used instead, so `git -C <checkout-on-main> commit`
+  run with `cwd` set to a feature worktree is still blocked, and
+  `git -C <checkout-off-main> commit` run from a checkout that is on `main` is
+  not.
+- If `cwd` is missing, or the checkout's `HEAD` can't be read at all (no
+  `.git` entry, a missing or non-UTF-8 `HEAD`, a pointer naming no git dir),
+  the guard fails closed and blocks the commit — same fail-closed posture as
+  the `--no-verify` rule above.
+- `--no-verify` is a separate rule with its own, narrower predicate: it stays
+  blocked in the main checkout whatever branch that is on, so `git commit
+  --no-verify` on a feature branch there is still refused.
+- The branch is read when the guard runs, not when the command does: a
+  `git switch main` (or `checkout`) earlier in the same command line, run
+  where those are allowed (an agent-owned worktree), is not seen by the
+  segment after it. The push chain still refuses to push to `main`.
 - This rule cannot detect or "authorize" a human typing `git commit`
   directly in their own terminal — that command never passes through
-  Claude's tool layer and is never seen by this hook at all; "only a human
-  commits from the main checkout" is the outcome this rule produces, not a
-  capability it exercises.
-- Not closed by this rule (an accepted, pre-existing limitation of this
-  hook's whole design, not new to this rule): a pre-defined shell/git alias
-  resolving to `commit` (e.g. `git config alias.ci commit` then `git ci`).
-  Every other blocked subcommand in this file (e.g. `git branch -D`) is
-  equally alias-bypassable already. The plumbing route out of this rule,
+  the agent tool layer and is never seen by this hook at all; "only a human
+  commits on `main`" is the outcome this rule produces, not a capability it
+  exercises.
+- Not closed by this rule (an accepted limitation of this hook's design): a
+  pre-defined shell/git alias resolving to `commit` (e.g. `git config alias.ci commit`
+  then `git ci`). Every other blocked subcommand in this file (e.g. `git branch -D`)
+  is equally alias-bypassable. The plumbing route out of this rule,
   by contrast, is closed: `commit-tree`, `hash-object`, `mktree`, and
   `update-ref` — the plumbing commands that write objects or move refs
   directly — are denied in every tier (see "Always blocked, regardless of
@@ -423,21 +454,27 @@ commit is meant to carry before issuing the commit. Loss-mode twin:
 ## `git push`: blocked except the one canonical branch/PR-workflow form
 
 - `git push` is no longer blocked outright. Exactly one push shape can be
-  authorized — `git push -u origin HEAD:<branch>`, the form the parallel
-  plan/branch/PR workflow issues from its integration worktree. Every other
-  push shape is still denied by shape alone: bare `git push`, `git push origin
-  <branch>` (missing `-u`), `--all`, `--mirror`, delete refspecs
-  (`origin :<branch>`), non-`HEAD` sources (`origin feature:branch`), and any
-  force flag (`--force`/`--force-with-lease`, which lengthens the arg list
-  past the exact three-token canonical shape).
+  authorized — `git push -u origin HEAD:<branch>`, the form the branch/PR
+  workflow issues from its integration worktree. Every other push shape is
+  still denied by shape alone: bare `git push`, `git push origin <branch>`
+  (missing `-u`), `--all`, `--mirror`, delete refspecs (`origin :<branch>`),
+  non-`HEAD` sources (`origin feature:branch`), and any force flag
+  (`--force`/`--force-with-lease`, which lengthens the arg list past the
+  exact three-token canonical shape).
 - `git send-pack` — the plumbing command underneath `push` — stays blocked
   unconditionally; there is no plumbing-push exception.
-- Even for the canonical shape, the push is authorized only when all three of
-  the following hold. Any failure denies with a specific reason (never a
-  generic "denied"), and every step fails closed when a required fact cannot
-  be established:
-  1. **Not the default branch.** `HEAD:main` is always denied — the workflow
-     never pushes straight to `main`.
+- A merged PR's remote branch can be retired by the guarded landing client
+  under `.agents/rules/github-pr-cli.md`. This gives the shell no new push form.
+- Even for the canonical shape, a push is authorized only when the facts of
+  one chain hold. Any failure denies with a specific reason (never a generic
+  "denied"), and every step fails closed when a required fact cannot be
+  established. Who owns the branch picks the chain: a branch in a namespace
+  the build workflow owns (`plan/`, `sdd/` — `AGENT_BRANCH_PREFIXES`, the
+  same two the `git branch -D` carve-out names) takes the **run chain**,
+  items 1–3 below; every other branch takes the **session chain** after
+  them.
+  1. **Not the default branch** (both chains). `HEAD:main` is always denied —
+     the workflow never pushes straight to `main`.
   2. **Branch owned by a run that is still running.** The push branch must
      have a per-run state record in the _main_ checkout at
      `docs/runs/plan-runs/<branch>.md` whose `Branch:` field matches
@@ -447,25 +484,53 @@ commit is meant to carry before issuing the commit. Loss-mode twin:
      the worktree's `.git` `gitdir:` line, the same `.git`-entry walk the
      `--no-verify`/`git commit` rules use) to find it. A missing file, an
      unparsable record, or a mismatched `Branch:` field denies.
-  2a. **The run has not been closed.** A record outlives its run: Step 11's
-     `Finished` transition leaves the branch and both SHAs standing, so every
-     other fact here keeps holding and a closed run's record used to keep
-     authorizing pushes indefinitely. `Run status: Finished` now denies with
-     its own reason. What may land after a human closes a run is that human's
-     decision, and re-opening the run (or starting a new one) is how it is
-     made — not a leftover record.
+  2a. **The run has not been closed.** A record outlives its run: a `Finished`
+     transition leaves the branch and both SHAs standing, so every other fact
+     here keeps holding. `Run status: Finished` denies with its own reason.
+     What may land after a human closes a run is that human's decision, and
+     re-opening the run (or starting a new one) is how it is made — not a
+     leftover record.
   3. **Commit matches the round's verified SHAs.** The commit `HEAD` actually
      points at — resolved with `git rev-parse HEAD` in the pushing worktree —
      must equal _both_ the record's verify-status SHA and its
      secret-scan-clean SHA. This blocks pushing any commit other than the exact
-     one this round ran the project's verify command (configured at
-     `[project] verify_cmd` in `.agents/config.toml`) and the secret scan against.
+     one this round verified and secret-scanned.
+- **The session chain: any branch no run owns.** A session that made its own
+  branch and worktree owns no plan-run record, so the run chain refused every
+  one of its pushes. This chain reads its two facts from git at push time
+  instead of trusting a record, and names no agent, vendor or branch prefix:
+  1. **The branch is the one checked out here.** `HEAD:<branch>` must name the
+     branch `git rev-parse --abbrev-ref HEAD` reports at the effective
+     location, so a push can never alias HEAD onto another name. A detached
+     HEAD denies. Git itself allows one checkout per branch, so this is also
+     the ownership fact: nobody else can be standing on it.
+  2. **No outgoing commit adds a credential-shaped value.** The guard scans
+     every commit's patch in `origin/main..HEAD` (`git log -p`) with
+     `scan_diff_for_secrets` — not the net diff over main, because a push
+     publishes history and a credential added in one commit and removed in the
+     next is still on the remote. The denial names the type, file and commit,
+     never the value. If `origin/main` or the log cannot be read, or the patch
+     passes 50,000 lines (a time budget so the hook's timeout never decides),
+     the push is denied rather than waved through unscanned — `git fetch`
+     repairs a stale `origin/main`.
+  3. **HEAD is not a checkpoint commit.** If the `HEAD` commit subject starts
+     with a checkpoint prefix (`wip:`, `test(red):`, `worktree-acquire:`), the
+     push is denied until finalized.
+  What it deliberately does not require is a record or verified SHAs: the
+  pre-commit gate already ran on each commit, CI runs the project's verify
+  command on the pull request, and the reviewed PR lands under
+  `.agents/rules/github-pr-cli.md`. The chain enforces what a review cannot
+  undo — a published credential — and what destroys someone else's work:
+  `main`, aliasing, and a run's namespace. Stated limit: the scan's base is
+  the local `origin/main` ref, so a route that rewrites that ref outside this
+  tool layer's view blinds it — a guardrail against mistakes, not a boundary
+  against an agent running arbitrary Bash.
 - Detection is not a hardcoded path check. If `cwd` is missing, the main
   checkout can't be resolved, or the pushed commit can't be resolved (git not
   on PATH, `rev-parse` error/timeout/non-zero exit), the guard fails closed and
   denies.
 - Same alias bypass caveat as `git commit` above: this is enforced on
-  the literal `push` subcommand seen through Claude's tool layer, not on a
+  the literal `push` subcommand seen through the host's tool layer, not on a
   human's own terminal or a pre-defined alias.
 
 ## `git config` is fully blocked, both via Bash and via direct file edits
@@ -511,9 +576,9 @@ commit is meant to carry before issuing the commit. Loss-mode twin:
   lands in a protected class, and a recognized write whose target cannot
   be read (a variable, a command substitution, a glob) is refused
   fail-closed. **What stays open on the Bash route, stated open:** an
-  interpreter writing through its own runtime — `python -c`, a script handed
-  to an interpreter, a `bash -c`/`eval` body (a redirect inside such a body is one of
-  these spellings, not an exception to it), `patch`, `rsync`, `tar` — is
+  interpreter writing through its own runtime — `python -c`, a script runner,
+  a `bash -c`/`eval` body (a redirect inside such a body is one of these
+  spellings, not an exception to it), `patch`, `rsync`, `tar` — is
   invisible to an operand recognizer, and that is the same route the
   orchestration's own legitimate record writes travel. Every closure in
   this section names its surface: a refusal on the file-edit route never
@@ -523,7 +588,7 @@ commit is meant to carry before issuing the commit. Loss-mode twin:
   `tests/unit/test_protected_path_write_guard.py`.
 - Neither hook can stop a human editing `.git/config` directly in their own
   editor/terminal, or another local process (a GUI git client, etc.)
-  writing to it outside of Claude's tool layer — same class of limitation
+  writing to it outside of the host's tool layer — same class of limitation
   as the alias bypass noted under `git commit` above.
 
 ## Left unchanged
@@ -533,9 +598,9 @@ commit is meant to carry before issuing the commit. Loss-mode twin:
 
 ## Everything else is allowed by default
 
-`add`, `commit` (blocked from the main checkout unconditionally — see
-"`git commit` on the main checkout: always blocked" above; allowed from a
-linked worktree), `branch` (create/rename/safe `-d` delete),
+`add`, `commit` (blocked while `main` is checked out — see
+"`git commit` on `main`: always blocked" above; allowed on any other
+branch), `branch` (create/rename/safe `-d` delete),
 `merge`, `rebase`, `pull` (including `--rebase`), `fetch`,
 `stash push`/`create`/`store` and `stash apply`/`stash branch` by hash
 (every positional take-back is denied — see the stash section above),
@@ -546,63 +611,23 @@ in every tier; capital `-F` stays allowed), `rm`, `mv`,
 `sparse-checkout`, `notes`, `format-patch`, `fetch-pack`, and read-only
 inspection (`status`, `diff`, `log`, `show`, `blame`, `grep`, etc.).
 
-`worktree add` is no longer unconditionally allowed: its `<path>` operand
-must itself be agent-owned (a direct child of
-`<main checkout>/.agents.worktrees`), or it is blocked — see "Agent-owned
-worktrees: a third relaxation tier" above. This is the one entry that moved
-out of this "allowed by default" list rather than into it.
+A raw `git worktree add` is denied in every shape, whatever its `<path>`
+operand, including a path under `<main checkout>/.agents.worktrees`: create a
+worktree only with `.agents/scripts/worktree_acquire.py` (`agent-worktrees.md`). This
+is the one entry that moved out of this "allowed by default" list rather
+than into it.
 
 - If a command mixes an allowed and a blocked git segment, treat the whole
   command as blocked and remove the blocked step.
 - If the user explicitly asks for a blocked git operation, stop and ask for
   confirmation or approval instead of executing it silently.
 
-## Unattended loops and autofix-loop scope
+## Automated loop scope
 
-This block is enforced by a real `PreToolUse` hook
-(`.agents/hooks/block_git_mutations.py`), not just a norm — it hard-blocks
-matching `Bash` calls before they execute. Scope of that mechanical block,
-stated once for every hook-guarded rule: in Claude Code always; ZCode
-sessions in this repo run no hooks (the repo wires them only in
-`.claude/settings.json`), and dispatched subagents and workflow agents are
-unguarded in both hosts' child runtimes. Any unattended iteration loop run
-in this repo — a Ralph-Loop-style runner when that plugin is installed (a
-live or crashed loop leaves its state file at `.claude/ralph-loop.local.md`;
-treat that file as an evidence source about the loop, and skip it when it
-does not exist), or a PR-autofix-style loop — will still have `reset --hard`,
-`commit` from the main checkout, and the other blocked patterns above
-rejected mid-loop, even though `git add`/`git merge` etc. are allowed. `push`
-is likewise rejected, with one narrow exception: the canonical
-`git push -u origin HEAD:<branch>` form that clears the branch-ownership and
-verified-SHA checks (see "`git push`: blocked except the one canonical
-branch/PR-workflow form" above); every other push shape stays rejected.
-Loops that need to *commit or push* from the main checkout still require a
-human (or an explicitly-approved separate step, or running inside a linked
-worktree); scope unattended loops that must not commit or push to iteration
-that doesn't need those specific blocked operations.
-
-A loop running with `cwd` inside a linked worktree can now also commit with
-`--no-verify`, skipping pre-commit checks entirely, without any additional
-approval — see the `--no-verify` section above. That is a real expansion of
-what an unattended loop can do on its own inside a worktree; it still cannot
-push except via the single authorized canonical form, which itself only clears
-once the pushed commit matches this round's verify-status and secret-scan-clean
-SHAs — so the skipped pre-commit checks must still be caught by that round's
-project verify command and secret scan before the branch is merged.
-
-A loop running with `cwd` inside an agent-owned worktree specifically (a
-direct child of `<main checkout>/.agents.worktrees`, strictly narrower than
-"any linked worktree" above) can go considerably further on its own, with no
-additional approval: every subcommand the generated block in "Agent-owned
-worktrees: a third relaxation tier" above classifies as worktree-local runs
-there regardless of flags, plus force-removing that same worktree
-(`git worktree remove --force`), and force-deleting any branch whose name
-starts `sdd/` or `plan/` (`git branch -D`). This is an
-order-of-magnitude larger expansion than the `--no-verify` one above — an
-unattended loop can now discard uncommitted work, rewrite its own working
-tree, and destroy its own worktree and branch entirely unsupervised. It
-still cannot touch `send-pack`, `config`, `remote` writes,
-`gc --aggressive`/`--prune`, or `reflog expire`/`delete` from anywhere,
-agent-owned worktree included, and `push` still only clears through the
-single authorized canonical form described above — see
-`.agents/rules/agent-worktrees.md` for the full rule and its known gaps.
+This block is a real `PreToolUse` hook (`.agents/hooks/block_git_mutations.py`)
+that runs in Claude Code, Codex, and OMP through their configured hook layers;
+dispatched subagents and workflow agents may be unguarded in child runtimes
+that do not inherit host hooks. Any automated loop gets only the relaxations
+written above for its `cwd`; one that must commit on `main`, or push in a shape
+this file blocks, needs a human. Full rule and known gaps:
+`.agents/rules/agent-worktrees.md`.

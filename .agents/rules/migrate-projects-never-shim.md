@@ -1,15 +1,28 @@
 ---
 trigger: glob
-globs: "**/*.py"
+globs: "**/*.py,**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.go,**/*.rs,**/*.java,**/*.kt,**/*.rb,**/*.swift,**/*.c,**/*.cpp,**/*.cs"
 paths:
   - "**/*.py"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.go"
+  - "**/*.rs"
+  - "**/*.java"
+  - "**/*.kt"
+  - "**/*.rb"
+  - "**/*.swift"
+  - "**/*.c"
+  - "**/*.cpp"
+  - "**/*.cs"
 ---
 
 # Migrate Every Stored Record, Never Shim
 
-Recorded 2026-09-25 at the user's direction: data lives on the user's
-machine and there are no outside users, so old data is migrated, never
-accommodated.
+When stored data can be migrated cleanly (unless a project's own compatibility
+contract requires supporting older formats), old data is migrated, never
+accommodated by permanent read-time shims.
 
 ## The rule
 

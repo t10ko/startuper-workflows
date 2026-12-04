@@ -1,0 +1,7 @@
+# Gemini (Antigravity) run profile: omp --config .omp/profiles/gemini.yml
+# Strong model for the main session and deep review, Hydrogen for subagent work.
+modelRoles:
+  default: google-antigravity/gemini-4-carbon
+  task: google-antigravity/gemini-4-hydrogen
+  slow: google-antigravity/gemini-4-carbon
+  smol: google-antigravity/gemini-4-hydrogen

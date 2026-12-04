@@ -1,7 +1,7 @@
 [project]
 name = "agentic-workflows"
 version = "0.1.0"
-description = "Standalone, multi-host agentic development workflows: planning, parallel subagent-driven development, code review loops, and guard hooks for Claude Code and ZCode."
+description = "Standalone, multi-host agentic development workflows: specs, parallel worktree execution, single-round review loops, guarded PR landing, and PreToolUse hooks for Claude Code, Claude Desktop, Codex, Antigravity, and OMP."
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 # Runtime is stdlib-only on purpose: consumers install this system into

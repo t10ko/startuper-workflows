@@ -3,6 +3,7 @@
 
 Owns exactly these entries, identified by their command strings:
 - every hook whose command references `.agents/hooks/<name>.py`
+- the orchestrate wake listener (`.agents/scripts/orchestrate.py`)
 - the response-contract re-injection (command references
   `.agents/rules/response-contract.md`)
 
@@ -10,7 +11,8 @@ Those entries are removed from the target before ours are appended, so
 re-running this script repairs and updates instead of duplicating. The
 target's other hooks, permissions, and settings are untouched. A backup of
 the previous file is kept as settings.json.bak.<timestamp> whenever content
-changes. permissions.deny lists are unioned.
+changes. permissions.deny and claudeMdExcludes lists are unioned; default
+top-level keys and env defaults are filled only when absent.
 """
 
 from __future__ import annotations
@@ -21,7 +23,19 @@ import shutil
 import time
 from pathlib import Path
 
-OWNED_MARKERS = (".agents/hooks/", ".agents/rules/response-contract.md")
+OWNED_MARKERS = (
+    ".agents/hooks/",
+    ".agents/rules/response-contract.md",
+    ".agents/scripts/orchestrate.py",
+)
+
+DEFAULT_TOP_LEVEL_KEYS = (
+    "effortLevel",
+    "showThinkingSummaries",
+    "outputStyle",
+    "autoMemoryEnabled",
+    "bashOutputMaxChars",
+)
 
 
 def _is_owned(hook_entry: dict) -> bool:
@@ -43,7 +57,9 @@ def _strip_owned(settings: dict) -> None:
                 continue
             entries = group.get("hooks")
             if isinstance(entries, list):
-                kept = [e for e in entries if not (isinstance(e, dict) and _is_owned(e))]
+                kept = [
+                    e for e in entries if not (isinstance(e, dict) and _is_owned(e))
+                ]
                 if kept:
                     group = {**group, "hooks": kept}
                     kept_groups.append(group)
@@ -75,6 +91,26 @@ def main() -> int:
         target_path.read_text(encoding="utf-8") if target_path.exists() else None
     )
     target = json.loads(original_text) if original_text is not None else {}
+
+    for key in DEFAULT_TOP_LEVEL_KEYS:
+        if key in source and key not in target:
+            target[key] = json.loads(json.dumps(source[key]))
+
+    source_env = source.get("env")
+    if isinstance(source_env, dict):
+        target_env = target.setdefault("env", {})
+        if isinstance(target_env, dict):
+            for key, value in source_env.items():
+                if key not in target_env:
+                    target_env[key] = value
+
+    source_excludes = source.get("claudeMdExcludes")
+    if isinstance(source_excludes, list):
+        target_excludes = target.setdefault("claudeMdExcludes", [])
+        if isinstance(target_excludes, list):
+            for entry in source_excludes:
+                if entry not in target_excludes:
+                    target_excludes.append(entry)
 
     _strip_owned(target)
     owned_hooks = _take_owned(source)

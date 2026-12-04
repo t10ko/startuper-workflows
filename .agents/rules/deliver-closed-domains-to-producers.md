@@ -1,8 +1,21 @@
 ---
 trigger: glob
-globs: "agentic_workflows/**"
+globs: "**/*.py,**/*.ts,**/*.tsx,**/*.js,**/*.jsx,**/*.go,**/*.rs,**/*.java,**/*.kt,**/*.rb,**/*.swift,**/*.c,**/*.cpp,**/*.cs"
 paths:
-  - "agentic_workflows/**"
+  - "**/*.py"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.go"
+  - "**/*.rs"
+  - "**/*.java"
+  - "**/*.kt"
+  - "**/*.rb"
+  - "**/*.swift"
+  - "**/*.c"
+  - "**/*.cpp"
+  - "**/*.cs"
 ---
 
 # Deliver a Closed Domain to Whoever Must Produce It
@@ -77,8 +90,5 @@ Before adding or reviewing any LLM-produced field, answer three questions:
 3. **What happens on violation?** Silent degradation is the worst outcome and
    the hardest to see; state the consequence explicitly.
 
-The sweep behind this rule found ten enforced-but-undelivered fields across
-~245 model-facing surfaces; upstream records the full evidence in a decision
-note this repo does not carry. How this rule sits
-beside its neighbours:
+How this rule sits beside its neighbours:
 `.agents/references/rule-background/deliver-closed-domains-to-producers.md`.

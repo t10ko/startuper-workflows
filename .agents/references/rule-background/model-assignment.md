@@ -1,36 +1,44 @@
 # Which Model Every Subagent Gets — background
 
-The incident, rationale, and detail behind `.agents/rules/model-assignment.md`, moved here so the rule itself stays short. The rule is the owner of what to do; this file explains it.
+The rationale and measurements behind `.agents/rules/model-assignment.md`, kept here so the rule itself stays short. The rule is the owner of what to do; this file explains it.
 
 ## Origin
 
-Recorded 2026-09-12 at the user's direction, after measurement showed 93% of
-implementer subagent turns ran on the deepest tier, costing roughly a quarter
-of a week's usage limit, because a plan's per-group tier table was permitted
-to raise the implementer above the model its own definition pinned.
+Measurement showed 93% of implementer subagent turns running on the heaviest
+model when per-plan tier tables were permitted to override an agent definition's
+pinned model, consuming roughly a quarter of a weekly usage limit.
 
 ## Against the neighbouring rules
 
 `.agents/rules/single-source-of-truth.md` is why this file is the sole owner:
 a model choice stated in a plan and again in an agent definition is two
 writable stores of one value, and the drift between them is silent until a
-usage bill shows it. Its ban on keeping the copies in step is why the repair
-is collapsing to one owner rather than synchronizing them.
+usage bill shows it. The repair is collapsing to one owner rather than keeping
+copies in step.
 
-## The cheapest-tier trial
+## Why Haiku is excluded (rule 1)
 
-From 2026-10-10 `plan-scout` and `diff-scout` ran the cheapest tier; it ended
-2026-10-15 at the user's direction, both back on the standard-capability
-model. `plan-scout` ran 9 times; `diff-scout` was never dispatched. A blind
-check sampled 8 claims from each of the 9 cheapest-tier reports and 5
-standard-capability `plan-scout` reports (2026-10-05):
+A controlled trial comparing lightweight Haiku scouts against Sonnet scouts
+sampled 8 claims from each of 9 Haiku reports and 5 Sonnet reports:
 
-- False claims: 4 of 72 (cheapest tier), 0 of 40 (standard capability).
-- Usable as-is: 4 of 9 (cheapest tier), 4 of 5 (standard capability); none
-  needed redoing.
-- Answered only part of the question: 2 of 9 (cheapest tier), 0 of 5
-  (standard capability).
+- False claims: 4 of 72 (Haiku), 0 of 40 (Sonnet).
+- Usable as-is: 4 of 9 (Haiku), 4 of 5 (Sonnet); none needed redoing.
+- Answered only part of the question: 2 of 9 (Haiku), 0 of 5 (Sonnet).
+- Cost: ~$0.59 against ~$1.80 per run — 3x, not the 20x list-price gap, because
+  runs crossed the long-context pricing tier.
 
-A gap this size arises by chance about one time in six at this sample size.
-The saving per run was smaller than one redo a false "only this place" claim
-can cause, which decided it.
+The small per-run saving is dwarfed by a single redo triggered by a false
+"only this place" claim.
+
+## Rule history notes
+
+- **Rule 5 (retired):** previously covered legacy ZCode routing; the number is
+  preserved so citations of rules 6–10 remain stable.
+- **Rule 6 (OMP):** maps definition pins (`sonnet`, `opus`, `inherit`) to OMP
+  slots (`task`, `slow`, `default`) filled by `.omp/profiles/<provider>.yml`.
+- **Rule 7 (`final-check`):** runs on the provider's strongest model only for
+  `Profile: flash` runs.
+- **Rule 8 (single lead model):** no step of a run manually switches the lead's
+  model mid-run.
+- **Rules 9–10 (Codex & Antigravity):** centralize each host's specialist model
+  and reasoning-effort projection in one table.

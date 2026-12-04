@@ -1,0 +1,1 @@
+../../.agents/specialists/typing-contract-reviewer.md

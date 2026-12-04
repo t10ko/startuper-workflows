@@ -39,13 +39,7 @@ class WrapperSpec(NamedTuple):
 
 
 #: Every wrapper whose operand is another command to run, with the arguments
-#: of its own that stand between it and that command. A wrapper word left out
-#: of this table hides everything behind it from every guard reading this
-#: stream: measured from the main checkout before this table existed,
-#: `timeout 5 git reset --hard`, `xargs git reset --hard`, `exec git reset
-#: --hard`, `nice git reset --hard`, the `setsid`/`stdbuf`/`ionice` spellings,
-#: and the option-bearing forms of the four wrappers already recognised
-#: (`time -p ...`, `command -p ...`) were ALL allowed.
+#: of its own that stand between it and that command.
 SHELL_WRAPPERS: dict[str, WrapperSpec] = {
     "builtin": WrapperSpec(),
     "command": WrapperSpec(non_executing_options=frozenset({"-v", "-V"})),
@@ -94,9 +88,31 @@ SHELL_WRAPPERS: dict[str, WrapperSpec] = {
         )
     ),
 }
-#: `env` options that consume a separate value token. `-i`/`--ignore-environment`
-#: and the other valueless ones need no entry: any leading `-` token is skipped,
-#: and only these additionally swallow the token after them.
+#: Reserved words that open, join or close a compound command. One standing
+#: where a segment's command name would stand is not that command: the
+#: segment `then git push --force` runs git, as do `{ git ...` and `! git ...`.
+#: Matched on the exact token, never its basename, because `./do` is a program
+#: and `do` is the keyword. `time` is a wrapper above, since it takes options.
+SHELL_KEYWORDS = frozenset(
+    {
+        "if",
+        "then",
+        "elif",
+        "else",
+        "fi",
+        "do",
+        "done",
+        "while",
+        "until",
+        "for",
+        "case",
+        "esac",
+        "{",
+        "}",
+        "!",
+    }
+)
+#: `env` options that consume a separate value token.
 ENV_OPTIONS_WITH_VALUES = frozenset(
     {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}
 )
@@ -123,8 +139,7 @@ def is_control_token(token: str) -> bool:
     The emptiness check is load-bearing, not defensive: `set("")` is a subset of
     every set, so an empty token -- what a shell passes through for a quoted
     `''` argument -- used to read as punctuation and end the segment a guard was
-    inspecting. `sed -i '' -e ... <file>` is the everyday command that produces
-    one, and its file operand vanished from the stream entirely.
+    inspecting.
     """
     if not token:
         return False
@@ -169,14 +184,7 @@ class _HeredocOpening(NamedTuple):
 
 
 def _read_heredoc_opening(command: str, index: int) -> _HeredocOpening | None:
-    """Parse a heredoc redirection starting at `<<`, or None if it is not one.
-
-    Deliberately narrow: the delimiter must be a bare identifier, optionally
-    wrapped in one pair of quotes or preceded by a backslash, and the next
-    character must end a word. `$((x << y))` and `<<"EO"F` both fail that and
-    are left alone -- the fail-closed direction, since not recognising a
-    heredoc only preserves the pre-existing behaviour.
-    """
+    """Parse a heredoc redirection starting at `<<`, or None if it is not one."""
     cursor = index + 2
     allow_indent = command.startswith("-", cursor)
     if allow_indent:
@@ -260,16 +268,8 @@ def _terminator_span(
 def strip_heredoc_bodies(command: str) -> str:
     """Remove heredoc bodies so a guard reads them as data, not as shell.
 
-    A heredoc body is stdin content, never a command, so tokenizing it is
-    wrong twice over: an apostrophe in prose raises `ValueError: No closing
-    quotation`, which every caller fails closed on, and a word in prose can
-    read as a flag the deny-list rejects.
-
-    Two cases keep their body, both fail-closed. An **unterminated** heredoc
-    has no measurable end. An **unquoted** delimiter means the shell expands
-    the body, so a command substitution inside it really does run -- dropping
-    that would hide a real command from the deny-list, which is strictly
-    worse than the friction this removes.
+    Two cases keep their body, both fail-closed: an unterminated heredoc, and
+    an unquoted delimiter whose body contains command substitution markers.
     """
     kept: list[str] = []
     remaining = command
@@ -378,8 +378,6 @@ def _split_command_substitutions(command: str) -> tuple[str, list[str]]:
                 else _closing_paren(command, index + 2)
             )
             if end < 0:
-                # Unterminated: not a shell command at all. Leaving the rest
-                # verbatim keeps whatever the tokenizer made of it before.
                 outer.append(command[index:])
                 break
             inner, nested = _split_command_substitutions(command[index + opened : end])
@@ -393,24 +391,7 @@ def _split_command_substitutions(command: str) -> tuple[str, list[str]]:
 
 
 def lift_command_substitutions(command: str) -> str:
-    """Move every substitution the shell would run into its own segment.
-
-    `shlex` has no notion of command substitution. `$(` splits only because
-    `(` is a punctuation character, and only outside quotes; a backtick splits
-    nothing at all. Measured: ``echo `git reset --hard` `` tokenized to
-    ``['echo', '`git', 'reset', '--hard`']`` -- no token equal to `git`, so
-    every deny-list built on this stream read straight past a command that
-    really runs. Three of the four executing forms were invisible; only bare
-    `$(...)` was not.
-
-    Each body is appended as its own `;`-separated segment and removed from
-    where it stood, so the outer command keeps its own words and their order
-    and nothing that was blocked before stops being blocked.
-
-    Single-quoted text and a backslash-escaped backtick are left exactly as
-    they were: the shell does not run those, and exposing them would block a
-    command that never happens.
-    """
+    """Move every substitution the shell would run into its own segment."""
     outer, bodies = _split_command_substitutions(command)
     if not bodies:
         return command
@@ -438,12 +419,7 @@ def tokenize(command: str) -> list[str]:
 
 
 def _skip_env_arguments(tokens: list[str], index: int) -> int:
-    """Index of the command `env` runs, past its own options and assignments.
-
-    `env -i cp ...` and `env -u FOO cp ...` are the everyday spellings that
-    stopped the old assignments-only skip dead, leaving `-i` as the command
-    name and hiding everything behind it from every guard reading this stream.
-    """
+    """Index of the command `env` runs, past its own options and assignments."""
 
     while index < len(tokens):
         argument = tokens[index]
@@ -468,9 +444,7 @@ def _skip_wrapper_arguments(
     tokens: list[str], index: int, spec: WrapperSpec
 ) -> int | None:
     """Index of the command this wrapper runs, past its own options and any
-    positional operands it eats first. None when the wrapper does not run the
-    command at all (a `non_executing_options` form), which tells the caller to
-    leave the token stream standing where the wrapper starts."""
+    positional operands it eats first."""
 
     while index < len(tokens):
         option = tokens[index]
@@ -489,22 +463,20 @@ def _skip_wrapper_arguments(
 
 
 def strip_shell_wrappers(tokens: list[str]) -> list[str]:
-    """Strip leading env-var assignments, `env`, `sudo`, and every wrapper word
+    """Strip leading env-var assignments, `env`, `sudo`, every wrapper word
     in `SHELL_WRAPPERS` -- together with that wrapper's own options and
-    operands -- to reach the real command.
-
-    Each wrapper is matched on its **basename**, because a wrapper is a
-    program like any other and `/usr/bin/env` names the same one as `env`.
-    Measured against the live git guard before this: `/usr/bin/env git reset
-    --hard` and `/usr/bin/sudo git reset --hard` were both ALLOWED from the
-    main checkout while their unqualified spellings were BLOCKED.
-    """
+    operands -- and every compound-command keyword in `SHELL_KEYWORDS` to
+    reach the real command."""
 
     index = 0
 
     while index < len(tokens):
         part = tokens[index]
         name = PurePosixPath(part).name
+
+        if part in SHELL_KEYWORDS:
+            index += 1
+            continue
 
         if ASSIGNMENT_PATTERN.match(part):
             index += 1

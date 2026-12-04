@@ -35,7 +35,7 @@ agent that can run arbitrary Bash:
   statement here may read as if it did. This remains the mirror image of
   the `worktree move` gap below: that one relabels a *target*; this one
   redirected the *root* the target is checked against.
-- `git worktree move <human-worktree> .agents/worktrees/pwned` relabels a
+- `git worktree move <human-worktree> .agents.worktrees/pwned` relabels a
   human's own worktree as agent-owned by path alone. A plain `mv` of the
   directory achieves the identical relabeling with no git subcommand at
   all — its operands name no protected path, so neither write guard sees

@@ -1,187 +1,277 @@
 # startuper-workflows
 
-Standalone, multi-host agentic development workflows: a complete
-**spec → parallel build → one review round → pull request** system
-for coding agents, installable into any repository.
+Standalone, project-agnostic, multi-host agentic development workflows: a complete
+**spec → build → one review round → verify → guarded PR & landing** system for
+coding agents, installable into any repository of any language.
 
-Works with **Claude Code** and **ZCode**. Pull requests land via the GitHub
-`gh` CLI. The Python runtime is **standard-library only** — no venv, no
-dependency install — so it runs in repos of any language.
-
-Extracted and generalized from a production system that has run hundreds of
-real development cycles (TDD planning, multi-worktree parallel execution,
-review-fix loops, guarded pushes).
+Supports **Claude Code & Claude Desktop**, **Codex**, **Google Antigravity / Gemini CLI**,
+and **OMP**. Pull requests and owner-authorized landings run through the GitHub
+`gh` CLI. The entire Python runtime (`agentic_workflows/`, hooks, and orchestration
+scripts) uses the **Python 3.12+ standard library only** — no virtualenv and no
+third-party dependency install required in consumer repositories.
 
 ---
 
 ## Why
 
-Coding agents are reliable at the scale of one task and unreliable at the
-scale of a feature. This system is the missing orchestration layer:
+Coding agents are reliable on one bounded task and fragile across a multi-file
+feature. This kit provides the orchestration layer and mechanical guardrails:
 
-- **Specs before code** — every executable change starts as a lean,
-  repository-grounded specification with scenario-driven acceptance criteria
-  and a size budget that keeps a small change a small spec; the build cuts
-  its own task list from the spec, under a test admission gate.
-- **Worktrees, not vibes** — every unit of work runs in its own git
-  worktree off the main checkout, leased through a capacity-capped allocator
-  with durability invariants (uncommitted work is never dropped).
-- **Subagents, not context soup** — implementers are fresh, small,
-  role-briefed subagents; the orchestrating session never grows a 700k-token
-  context doing the work itself.
-- **Review is a loop with a cap** — an adversarial multi-dimension review
-  runs on the combined diff; findings are fixed in file-disjoint parallel
-  batches; the iteration count is *mechanically enforced* by a hook, not
-  asked nicely.
-- **The push is the ceremony** — one canonical push form, a secret scan on
-  the diff, a verified-SHA record, and the pull request as the human
-  checkpoint. Agents never merge.
+- **Specs before code** — `/spec` produces a lean, repository-grounded specification
+  with scenario-driven acceptance criteria (`Entry:` and `Check:` lines) and a size
+  budget that keeps small changes small.
+- **Managed worktrees with durability invariants** — `/implement` isolates parallel
+  builders in `.agents.worktrees/<name>` leased through a per-run capacity allocator
+  (`worktree_acquire.py`). Uncommitted work or unreachable HEAD commits block
+  removal and re-sync.
+- **Fresh subagents with code packets** — builders and reviewers receive focused
+  context packets (`code_packet.py`) instead of bloating one long-lived session.
+  A repeat-read hook blocks redundant unchanged file reads across Claude Code,
+  Antigravity, and OMP.
+- **One whole-diff review round, mechanically capped** — `code-review-fix-loop`
+  runs once at the end over the combined diff across six specialized review lenses
+  plus an optional duplication pass, fixes findings in file-disjoint batches, runs
+  `code-simplifier` once, and records unresolved items in `docs/decision-notes/carried/`.
+  A live hook enforces the cap.
+- **Guarded pushes and explicit PR landing** — pushes require the single canonical
+  form (`git push -u origin HEAD:<branch>`), verified-SHA authorization, and a secret
+  scan. Merging happens only through an explicit owner-authorized landing (`/land-pr`
+  or `/implement` on an approved spec via `spec_workflow.py land`).
+- **One source of truth across hosts** — `.agents/` is canonical; `install.sh`
+  projects it to `.claude/`, `.codex/`, and `.omp/`, while Antigravity reads
+  `.agents/` directly.
 
-## What's inside
-
-| Layer | Location | Contents |
-|---|---|---|
-| Slash commands | `.agents/workflows/` | `architect`, `deliberation`, `root-cause-analysis`, `extract-issues`, `commit-message`, `chat`, `explain`, `just-answer` |
-| Skills | `.agents/skills/` | `spec` (lean, grounded specifications), `implement` (the execution engine: spec → worktrees → builders → one review loop → PR), `code-review-fix-loop`, `technical-spike`, `critical-thinking`, `progress-report`, `retro`, `strategic-compact`, `memory`, `context-audit`, `continuous-learning-v2`, `claudish-usage` |
-| Specialist agents | `.agents/specialists/` | Read-only reviewers and scouts: `code-reviewer`, `security-reviewer`, `silent-failure-hunter`, `typing-contract-reviewer`, `prose-accuracy-reviewer`, `sdd-implementer`, `plan-scout`, `explore`, `web-researcher`, … |
-| Ambient rules | `.agents/rules/` | Guardrails loaded by trigger or citation (worktree lifecycle, memory consent, model-tier assignment, response contract, review loops, test hygiene, …), each with its background in `.agents/references/rule-background/` |
-| Guard hooks | `.agents/hooks/` | Python guards: dangerous-git blocking, ripgrep enforcement, context-budget caps, protected-path writes, memory-consent, review-loop one-round cap, background-only builder dispatch |
-| Orchestration scripts | `.agents/scripts/` | `worktree_acquire.py` (per-run capped worktree allocator), `spec_staleness.py` (citation freshness), `sync_claude_subagent_limit.py`, secret/antipattern/duplication scanners |
-| Python runtime | `agentic_workflows/` | The vendored, stdlib-only modules everything above calls (guards, ledgers, lease authority, `gh`-based PR client, secret scanner) |
-| Tests | `tests/` | Unit tests for the runtime, the hooks, the install tooling, and the skill/projection contracts |
+---
 
 ## Install
 
-Prerequisites: `git`, Python 3.12+, `rg` (ripgrep). For PR landing: the
-GitHub `gh` CLI, authenticated once with `gh auth login`.
+**Prerequisites:** `git`, Python 3.12+, `rg` (ripgrep). For PR creation and landing:
+the GitHub `gh` CLI authenticated once via `gh auth login`.
 
 ```bash
 git clone git@github.com:t10ko/startuper-workflows.git ~/startuper-workflows
-cd your-project
+cd /path/to/your-project
 ~/startuper-workflows/install.sh
 ```
 
-`install.sh` (idempotent; re-run any time):
+Options:
 
-1. Symlinks `.agents/` into your repo (updates propagate on `git pull` of
-   the workflows repo; use `--copy` to vendor instead).
-2. Projects the slash commands, skills, rules, and agents into
-   `.claude/` and `.zcode/`.
-3. Merges the guard-hook wiring into your `.claude/settings.json`
-   (backs up the previous file; preserves your own hooks; re-running never
-   duplicates).
-4. Writes `.agents.local.toml` — machine-local config overrides.
+- `--hosts all|claude,codex,omp` — install projections for all hosts (default) or a
+  comma-separated subset. Single-host `--hosts codex` or `--hosts omp` installs still
+  run the full shared PreToolUse guard suite automatically.
+- `--copy` — vendor `.agents/` as a real copy instead of a symlink (prefer symlink
+  mode so `git pull` in `~/startuper-workflows` updates every consumer repo).
+- `--force` — back up and replace an existing non-symlink `.agents/` directory.
 
-`uninstall.sh` reverses everything, leaving your own settings intact.
+What `install.sh` creates (idempotent — safe to re-run):
 
-### Consumer-local configuration
+1. `.agents` symlink into the shared checkout (or copy with `--copy`).
+2. `.agents.local.toml` with active defaults outside the symlinked `.agents/` tree.
+3. **Claude Code / Desktop:** `.claude/commands`, `.claude/skills`, `.claude/rules/`
+   (26 rules), `.claude/agents/` (24 agents), `.claude/output-styles/low-cognitive-load.md`,
+   and merged hooks/permissions/env in `.claude/settings.json` (backing up any prior file).
+4. **Codex:** `.codex/hooks.json`, generated `.codex/config.toml`, and 24 profiles under
+   `.codex/agents/*.toml`.
+5. **OMP:** `.omp/config.yml`, `.omp/hooks/pre/repo-guards.ts`, `.omp/profiles/*.yml`,
+   generated `.omp/settings.json`, and 24 agent links under `.omp/agents/`.
+6. **Concurrency sync:** aligns Claude Code, Codex, and OMP concurrency limits to
+   `[worktrees] max_concurrent`.
 
-`.agents.local.toml` (never committed; lives outside the symlinked tree so
-overrides can't leak between repos):
+Run `~/startuper-workflows/uninstall.sh` inside the consumer repo to cleanly remove all
+projections, generated host files, and hook entries while keeping `.agents.local.toml`
+and your own custom settings untouched.
+
+### Consumer-local configuration (`.agents.local.toml`)
+
+Lives at the consumer repository root (git-ignored) so machine- or repo-specific
+settings never leak through a shared `.agents` symlink:
 
 ```toml
 [worktrees]
-max_concurrent = 3        # per-run worktree + in-flight agent cap
+max_concurrent = 3            # per-run worktree and concurrent subagent cap
 
 [project]
-verify_cmd = "make verify"  # your project's verification command (must be
-                            # safe to run concurrently in separate worktrees)
+verify_cmd = "make verify"    # full verification command (safe for parallel worktrees)
+# quick_check_cmd = "pre-commit run --files"   # optional fast changed-files check
+# test_cmd = "pytest -q"                       # optional targeted test runner prefix
 
-[spike]
-fixture = "path/to/fixture"  # only if you use technical-spike
+# [spike]
+# fixture = "path/to/fixture"  # only needed for /technical-spike
 ```
 
-## Quickstart
+Every workflow script reads `[project]` commands from `.agents.local.toml` (overlaid
+on `.agents/config.toml`) instead of hardcoding Python, Node, Go, or Rust commands.
 
-In Claude Code or ZCode, inside an installed repo:
+---
 
-```
-/spec fix the flaky checkout test in payments
-```
+## Core Workflows & Quickstart
 
-produces `docs/specs/<date>-<slug>.md` — a lean, repository-grounded,
-size-budgeted specification with scenario-driven acceptance criteria — and,
-once you approve it, hands you the command to build it:
+### 1. Harden a spec (`/spec`)
 
-```
-/implement docs/specs/<date>-<slug>.md
+```text
+/spec fix the flaky checkout retry logic
 ```
 
-which admits the run, creates the run branch and worktrees, cuts one task
-list, dispatches a fresh implementer subagent per task with every worktree
-slot busy, merges each task with quick checks, catches up with main, runs
-one code-review-fix loop over the whole change plus your verify command,
-scans the diff for secrets, pushes with the single canonical form, and opens
-a GitHub pull request — the PR review is your human checkpoint. Worktrees
-are released automatically as the run completes.
+Fans out read-only discovery, contract, risk, and adversarial-critic subagents to
+produce `docs/specs/<date>-<slug>.md` with explicit `Entry:` and `Check:` acceptance
+criteria.
 
-Other entries: `/architect` (proposal/conformance architecture passes),
-`/root-cause-analysis` (evidence-first investigation), `/deliberation`
-(decision notes), `/extract-issues` (log mining), `/commit-message`.
+### 2. Build it (`/implement`, `/implement --lean`, or `/lean`)
 
-## Host compatibility
+- **Parallel worktree build (approved specs):**
+  ```text
+  /implement docs/specs/<date>-<slug>.md
+  ```
+  Admits up to 3 approved specs, cuts a dependency-ordered task plan, dispatches fresh
+  `sdd-implementer` subagents across leased worktrees (up to `max_concurrent`), verifies
+  and publishes complete groups onto the integration branch, runs one whole-diff
+  `code-review-fix-loop`, verifies, secret-scans, opens a PR, and (unless `--no-land`)
+  lands the verified PR.
+- **Single-session spec build:**
+  ```text
+  /implement --lean docs/specs/<date>-<slug>.md
+  ```
+  Runs the same TDD, verification, review, and PR ceremony inside one session without
+  spawning parallel builders.
+- **Bounded standalone task (no spec needed):**
+  ```text
+  /lean add --json output flag to status command
+  ```
+  Runs a bounded task end-to-end in one session with TDD, one review round, verification,
+  and PR creation.
 
-| Capability | Claude Code | ZCode |
-|---|---|---|
-| Slash commands, skills, rules | ✅ | ✅ (commands + skills; rules read via AGENTS.md) |
-| Typed specialist dispatch | ✅ native subagents | ✅ via role-file-briefed agents |
-| Guard hooks (PreToolUse, …) | ✅ enforced | ❌ prose-only (recorded degradation) |
-| Background dispatch + wake lifecycle | ✅ | ✅ |
-| PR landing | ✅ via `gh` | ✅ via `gh` |
+### 3. Land a verified PR (`/land-pr`)
 
-The design is deliberately multi-host with **explicit degradation notes**:
-capabilities a harness lacks are recorded as accepted losses next to the
-step that needs them, never silently assumed away.
+```text
+/land-pr 42
+```
+
+Runs `python3 .agents/scripts/spec_workflow.py land` to squash-merge an exact verified
+commit SHA, fast-forward `main`, retire the merged remote branch safely, clean up
+worktrees and `agent/` stashes, check carried findings and decision notes, and close
+out any one-off data migrations shipped by the PR.
+
+### 4. Queue multiple runs (`/orchestrate`)
+
+Queues multiple `/spec` / `/implement` / `/lean` workflows in Claude Desktop with
+dependency ordering and quota-aware scheduling via `.agents/scripts/orchestrate.py`.
+
+### 5. Standalone commands & skills
+
+| Command / Skill | Purpose |
+| --- | --- |
+| `/code-review-fix-loop` | One whole-diff multi-lens review round + file-disjoint fix batches + `code-simplifier` |
+| `/technical-spike` | Throwaway, real-data feasibility or A/B comparison scripts under `verify/` |
+| `/architect` | Proposal or conformance architecture pass (also projected as a dispatchable agent) |
+| `/deliberation` | Structured design deliberation producing a decision note under `docs/decision-notes/` |
+| `/root-cause-analysis` | Evidence-first root-cause investigation before proposing fixes |
+| `/extract-issues` | Mine logs or transcripts for actionable defects |
+| `/commit-message` | Canonical commit message authoring |
+| `/retro` | Consent-gated end-of-session reflection into rules, decision notes, or `MEMORIES.md` |
+| `/context-audit` | Read-only audit of rules, skills, workflows, hooks, and multi-host projections |
+| `critical-thinking` | Adversarial review posture for high-risk proposals or systemic bugs |
+| `memory` | Explicit-consent management of `MEMORIES.md` (never auto-records) |
+| `progress-report` | Canonical horizontal timeline progress bar (`round(P/100 × 20)` fill math) |
+| `/explain`, `/just-answer`, `/chat` | Direct explanation, single-answer lookup, and casual conversation modes |
+
+---
+
+## Multi-Host Compatibility
+
+| Capability | Claude Code / Desktop | Codex | Antigravity / Gemini CLI | OMP |
+| --- | --- | --- | --- | --- |
+| Canonical rules & workflows | `.claude/` symlinks to `.agents/` | `.agents/skills/` + thin wrappers | Reads `.agents/` directly | Reads `.agents/` + `.omp/` |
+| Typed subagent roster (24 agents) | `.claude/agents/*.md` | `.codex/agents/*.toml` | Dispatched via `.agents/specialists/` | `.omp/agents/*.md` + `.omp/settings.json` |
+| PreToolUse safety & cost guards | Native `.claude/settings.json` | `.codex/hooks.json` → `host_hook.py` | `.agents/hooks.json` → `host_hook.py` | `.omp/hooks/pre/repo-guards.ts` → `host_hook.py` |
+| Repeat-read guard | Native hook | — (no read hook) | Via `host_hook.py` transcript scan | Via `host_hook.py` session scan |
+| Response contract & lean progress | `UserPromptSubmit` + `PostToolUse` | `SessionStart` / `UserPromptSubmit` | `AGENTS.md` + rules | `.omp/config.yml` + rules |
+| Concurrency cap sync | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | `max_concurrent_threads_per_session` | Reads `.agents/config.toml` | `task.maxConcurrent` in `.omp/config.yml` |
+
+Every non-Claude host translates its native tool events through
+`agentic_workflows/host_hook_bridge/` (`python3 .agents/scripts/host_hook.py`) into the
+exact same PreToolUse guards that Claude Code runs — one guard implementation, four hosts.
+
+---
 
 ## Architecture
 
+```text
+         /spec <idea>                         ── repository-grounded specification
+               │
+     approved spec (docs/specs/)
+               │
+     /implement  (or /implement --lean / /lean)
+               │
+    ┌──────────┼──────────┐
+    │ wt 1     │ wt 2     │ ...               ≤ N managed worktrees (.agents.worktrees/)
+    │ builder  │ builder  │                   fresh sdd-implementer + code packet per task
+    └────┬─────┴────┬─────┘
+         └────┬─────┘
+     candidate verification & rolling merge   (integration worktree)
+              │
+     code-review-fix-loop (1 round)           6 specialist lenses + optional jscpd scan
+     + file-disjoint fix batches              + code-simplifier (once)
+     + carried findings ledger                (docs/decision-notes/carried/)
+              │
+     [project].verify_cmd + secret scan
+              │
+     git push -u origin HEAD:<branch>  ──►  GitHub PR (gh)
+              │
+     /land-pr (owner-authorized squash merge, main sync, branch & stash cleanup)
 ```
-        slash command (/spec)                   ── lean, grounded specification
-                      │
-        approved spec (docs/specs/)
-                      │
-        /implement                              ── the execution engine
-                      │
-     ┌───────────┬─────────────┬───────────┐
-     │ task wt 1 │ task wt 2   │    ...    │   ≤ N worktrees, per-run cap
-     │ builder 1 │ builder 2   │           │   one fresh subagent per task,
-     │  → merge  │  → merge    │           │   every slot busy
-     └─────┬─────┴─────┬──────┴─────┬─────┘
-        rolling merge per finished task    (integration worktree)
-                      │
-      code-review-fix-loop (one round)  +  <verify-cmd> + secret scan
-                      │
-        git push -u origin HEAD:<branch>  →  gh pr create
-                      │
-            pull-request review = the human checkpoint
-```
 
-The `.agents/` tree is canonical; `.claude/` and `.zcode/` are projections
-(symlinks) so one source of truth serves every harness. Python entry points
-self-locate the runtime through symlink resolution, so the same files serve
-this repo (self-hosted) and any consumer repo.
+---
 
-## Safety posture
+## What's Inside
 
-- **Agents never merge PRs.** The `gh` client cannot merge/close/decline;
-  the PR review is deliberately the human checkpoint.
-- **One push form.** `git push -u origin HEAD:<branch>`, verified-SHA gated,
-  secret-scanned, and enforced by the git-write guard hook.
-- **Fail-closed where it's safety, fail-open where it's cost.** Protected-path
-  and git-mutation guards refuse when they cannot decide; context-budget
-  guards would rather pass a wasted command than burn a turn.
-- **Destructive worktree actions are durability-gated** — uncommitted work
-  is committed first, and a HEAD commit no branch holds blocks removal.
-- **Memory writes require consent**; secrets are never echoed by guards.
+| Layer | Path | Contents |
+| --- | --- | --- |
+| Workflows | `.agents/workflows/` | 9 slash workflows (`architect`, `chat`, `commit-message`, `deliberation`, `explain`, `extract-issues`, `just-answer`, `orchestrate`, `root-cause-analysis`) |
+| Skills | `.agents/skills/` | 11 core skills (`spec`, `implement`, `lean`, `land-pr`, `code-review-fix-loop`, `technical-spike`, `critical-thinking`, `progress-report`, `memory`, `retro`, `context-audit`) + 8 Codex workflow wrappers |
+| Specialists | `.agents/specialists/` | 17 specialists (`code-reviewer`, `code-simplifier`, `diff-scout`, `dimension-reviewer`, `document-writer`, `explore`, `final-check`, `incident-debugger`, `plan-scout`, `pr-test-analyzer`, `prose-accuracy-reviewer`, `sdd-implementer`, `security-reviewer`, `silent-failure-hunter`, `tdd-guide`, `typing-contract-reviewer`, `web-researcher`) |
+| Skill agents | `.agents/skills/*/agents/` | 6 skill-private subagents (`spec-*` ×4, `technical-spike-*` ×2) |
+| Rules & references | `.agents/rules/`, `.agents/references/` | 36 rules (26 Claude-projected with language-agnostic `paths:` / Antigravity `globs:`) + background & grounding docs |
+| Guard hooks | `.agents/hooks/` | 10 stdlib-only hooks (git mutations, git internals edits, protected-path Bash writes, repeat reads, large file dumps, bare `grep`, agent memory writes, review-loop cap, lean progress delivery, read-only handback contract) |
+| Scripts | `.agents/scripts/` | 21 stdlib-only CLIs (`implement_run.py`, `worktree_acquire.py`, `code_packet.py`, `spec_workflow.py`, `carried_findings.py`, `orchestrate.py`, `usage_guard.py`, `host_hook.py`, host roster generators, scanners) |
+| Python runtime | `agentic_workflows/` | Stdlib-only Python 3.12+ package backing every hook and script |
+| Host projections | `.claude/`, `.codex/`, `.omp/` | Committed projections and bridges (self-hosted and installed into consumers) |
+| Tests | `tests/` | Unit & contract test suite pinning guards, runtime modules, skill portability, and multi-host projections |
 
-## Development
+---
+
+## Safety Posture
+
+- **Guarded git mutations:** `.agents/hooks/block_git_mutations.py` enforces the single
+  canonical push form (`git push -u origin HEAD:<branch>`), blocks raw `git worktree add`,
+  forbids `--no-verify` outside explicit linked-worktree checkpoints (`wip:`, `test(red):`,
+  `worktree-acquire:`), and blocks pushing unverified checkpoint commits or unverified SHAs.
+- **Explicit owner-authorized landing:** Only `spec_workflow.py land` (invoked via
+  `/land-pr` or an approved `/implement` run) may request a squash merge, pinned to an
+  exact verified commit SHA and subject to GitHub branch protections. Remote branch
+  cleanup verifies repo identity, branch protection, and open PRs before deleting.
+- **Protected state classes:** Both file-edit (`block_git_internals_edit.py`) and Bash
+  (`block_protected_path_write.py`) hooks refuse direct edits to `.git/**`, global git
+  config, and plan-run authorization records.
+- **Fail-closed for safety, fail-open for cost:** Safety guards refuse undecidable inputs;
+  cost guards (`block_large_file_dump.py`, `block_repeat_read.py`) prefer passing an
+  undecidable call over blocking valid work.
+- **Consent-gated memory & secret hygiene:** `block_memory_write.py` blocks silent
+  auto-memory writes outside repo-tracked files, and `secret_scan` scans PR text and
+  diffs before anything reaches GitHub.
+
+---
+
+## Development & Verification
 
 ```bash
-make verify   # ruff + pytest (this repo's own checks)
+make verify                                                 # ruff + pytest + stdlib-only check
+python3 .agents/scripts/generate_codex_setup.py --check     # verify Codex profiles are fresh
+python3 .agents/scripts/generate_omp_roster.py --check      # verify OMP roster is fresh
+python3 .agents/scripts/sync_claude_subagent_limit.py --check
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout contract, how the
-projections and tests pin each other, and how to add a workflow.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout contract, how projections and
+tests pin one another, and how to add new rules, specialists, or workflows.
 
 ## License
 
