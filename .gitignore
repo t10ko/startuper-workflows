@@ -23,7 +23,8 @@ verify/duplication_reports/
 docs/runs/plan-runs/
 docs/plans/
 docs/specs/grounding/
-docs/decision-notes/
+docs/decision-notes/*
+!docs/decision-notes/README.md
 
 # OS
 .DS_Store
